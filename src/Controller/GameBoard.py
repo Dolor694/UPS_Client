@@ -1,8 +1,8 @@
 from typing import Iterable, Optional
 
-from Matrix import Matrix
-from Ship import Ship
-from Tile import Tile, TileState, TileType
+from Controller.Matrix import Matrix
+from Controller.Ship import Ship
+from Controller.Tile import Tile, TileState, TileType
 
 
 class GameBoard:
