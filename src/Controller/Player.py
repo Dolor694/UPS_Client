@@ -4,7 +4,7 @@ class Player:
     _name : str
     _token : Optional[str]
 
-    def __init__(self, name : str, token : Optional[str]) -> None:
+    def __init__(self, name : str, token : Optional[str] = None) -> None:
         """
         Constructs a player
 

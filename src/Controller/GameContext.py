@@ -316,7 +316,7 @@ class GameContext:
         """
         Validates that player index is 0 or 1.
 
-        :param playerIndex: The index to validate.
+        :param playerIndex: Player index to validate.
         """
         if playerIndex not in (0, 1):
             raise IndexError(f"Invalid player index: {playerIndex}")
