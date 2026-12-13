@@ -20,7 +20,7 @@ class Lobby:
         """
         Gets the listed rooms dictionary.
 
-        :returns: Dictionary mapping room identifiers to Room instances.
+        :returns: Dictionary mapping room ids to Rooms.
         """
         return dict(self._listedRooms)
 

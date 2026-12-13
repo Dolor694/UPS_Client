@@ -370,52 +370,6 @@ class GameBoard:
         return reconstructedShip
 
 
-    #FIXME: This method is not used anywhere in the codebase. Consider removing it if it's not needed.
-    @staticmethod
-    def reconstructShips(shipCoordinates: list[tuple[int, int]], hitCoordinates: set[tuple[int, int]]) -> list[Ship]:
-        """
-        Reconstruct ships from coordinate sets.
-
-        :param shipCoordinates: Coordinates containing ship tiles.
-        :param hitCoordinates: Coordinates that have already been hit.
-        :returns: List of reconstructed Ship instances.
-        """
-        if not shipCoordinates:
-            return []
-
-        remaining = set(shipCoordinates)
-        reconstructed: list[Ship] = []
-
-        while remaining:
-            startRow, startColumn = min(remaining)
-            remaining.remove((startRow, startColumn))
-            segment = [(startRow, startColumn)]
-
-            # Check horizontal continuation first.
-            if (startRow, startColumn + 1) in remaining:
-                nextColumn = startColumn + 1
-                while (startRow, nextColumn) in remaining:
-                    remaining.remove((startRow, nextColumn))
-                    segment.append((startRow, nextColumn))
-                    nextColumn += 1
-                    
-            # Otherwise check vertical continuation downward.
-            elif (startRow + 1, startColumn) in remaining:
-                nextRow = startRow + 1
-                while (nextRow, startColumn) in remaining:
-                    remaining.remove((nextRow, startColumn))
-                    segment.append((nextRow, startColumn))
-                    nextRow += 1
-
-            ship = Ship(segment)
-            for coordinate in segment:
-                if coordinate in hitCoordinates:
-                    ship.registerHit(coordinate)
-            reconstructed.append(ship)
-
-        return reconstructed
-
-
     def _createEmptyGrid(self, rowCount: int, columnCount: int) -> Matrix[Tile]:
         """
         Create a matrix with distinct empty tiles.
