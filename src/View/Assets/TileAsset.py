@@ -1,0 +1,83 @@
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPixmap
+
+from Controller.Tile import Tile, TileState, TileType
+from View.Assets.MIneAsset import MineAsset
+from View.Assets.ColorPalette import ColorPalette
+
+
+class TileAsset:
+    @staticmethod
+    def createPixmap(tile: Tile, tileSize: int, showHiddenElements: bool = False) -> QPixmap:
+        """
+        Creates a tile pixmap reflecting hit state, mine hit, or background fill.
+
+        :param tile: Tile model representing type and state on the board.
+        :param tileSize: Width and height of the square tile in pixels.
+        :param showHiddenElements: True when revealing unshot board contents.
+        :returns: Rendered QPixmap for the tile.
+        """
+        if tileSize <= 0:
+            raise ValueError("Tile size must be positive")
+
+        pixmap = QPixmap(tileSize, tileSize)
+        pixmap.fill(ColorPalette.backgroundDark)
+
+        # If the tile is not shot yet show it only if allowed
+        if tile.state != TileState.SHOT:
+            if not showHiddenElements:
+                return pixmap
+
+            if tile.type == TileType.MINE:
+                minePixmap = MineAsset.createPixmap(tileSize=tileSize, isTriggered=False)
+                painter = QPainter(pixmap)
+                painter.drawPixmap(0, 0, minePixmap)
+                painter.end()
+
+            return pixmap
+
+        # The tile has been shot draw a cross based on the tile contents
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        
+        if tile.type == TileType.EMPTY:
+            TileAsset._drawCross(painter=painter, tileSize=tileSize, color=ColorPalette.markerWaterHit)
+            painter.end()
+            return pixmap
+
+        if tile.type == TileType.SHIP:
+            TileAsset._drawCross(painter=painter, tileSize=tileSize, color=ColorPalette.markerShipHit)
+            painter.end()
+            return pixmap
+
+        if tile.type == TileType.MINE:
+            minePixmap = MineAsset.createPixmap(tileSize=tileSize, isTriggered=True)
+            painter.drawPixmap(0, 0, minePixmap)
+            TileAsset._drawCross(painter=painter, tileSize=tileSize, color=ColorPalette.markerShipHit)
+            painter.end()
+            return pixmap
+
+        painter.end()
+
+        return pixmap
+
+
+    @staticmethod
+    def _drawCross(painter: QPainter, tileSize: int, color: QColor) -> None:
+        """
+        Draws a diagonal cross across a tile.
+
+        :param painter: The active painter.
+        :param tileSize: Square tile dimension in pixels.
+        :param color: The cross color.
+        """
+        margin = tileSize * 0.22
+        lineWidth = max(1.5, tileSize * 0.06)
+
+        pen = QPen(color, lineWidth)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(pen)
+        painter.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+
+        painter.drawLine(QPointF(margin, margin), QPointF(tileSize - margin, tileSize - margin))
+        painter.drawLine(QPointF(margin, tileSize - margin), QPointF(tileSize - margin, margin))
