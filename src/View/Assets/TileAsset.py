@@ -1,4 +1,4 @@
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, Qt, QRectF
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen, QPixmap
 
 from Controller.Tile import Tile, TileState, TileType
@@ -12,7 +12,7 @@ class TileAsset:
         """
         Creates a tile pixmap reflecting hit state, mine hit, or background fill.
 
-        :param tile: Tile model representing type and state on the board.
+        :param tile: Tile tile to be drawn.
         :param tileSize: Width and height of the square tile in pixels.
         :param showHiddenElements: True when revealing unshot board contents.
         :returns: Rendered QPixmap for the tile.
@@ -22,6 +22,14 @@ class TileAsset:
 
         pixmap = QPixmap(tileSize, tileSize)
         pixmap.fill(ColorPalette.backgroundDark)
+
+        # If the tile was revealed, fill it with semi transparent color
+        if tile.state == TileState.REVEALED:
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            TileAsset._drawRevealedOverlay(painter=painter, tile=tile, tileSize=tileSize)
+            painter.end()
+            return pixmap
 
         # If the tile is not shot yet show it only if allowed
         if tile.state != TileState.SHOT:
@@ -60,6 +68,28 @@ class TileAsset:
         painter.end()
 
         return pixmap
+
+
+    @staticmethod
+    def _drawRevealedOverlay(painter: QPainter, tile: Tile, tileSize: int) -> None:
+        """
+        Fills a revealed tile semi transparent based on the tile type.
+
+        :param painter: The active painter.
+        :param tile: The tile to be filled.
+        :param tileSize: Square tile dimension in pixels.
+        """
+        
+        if tile.type == TileType.SHIP:
+            overlayColor = ColorPalette.revealedShipFill
+        elif tile.type == TileType.MINE:
+            overlayColor = ColorPalette.revealedMineFill
+        else:
+            overlayColor = ColorPalette.revealedWaterFill
+
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(overlayColor))
+        painter.drawRect(QRectF(0, 0, tileSize, tileSize))
 
 
     @staticmethod

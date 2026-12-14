@@ -16,3 +16,6 @@ class ColorPalette:
     markerShipHit: QColor = QColor(255, 59, 92)
     radarBorder: QColor = QColor(34, 197, 94)
     radarFill: QColor = QColor(34, 197, 94, 28)
+    revealedShipFill: QColor = QColor(255, 59, 92, 68)
+    revealedMineFill: QColor = QColor(255, 140, 0, 68)
+    revealedWaterFill: QColor = QColor(56, 189, 248, 60)
