@@ -15,6 +15,7 @@ from View.Assets.TileAsset import TileAsset
 
 class BoardWidget(QWidget):
     tileClicked = Signal(int, int)
+    tileRightClicked = Signal(int, int)
 
     _board: Optional[GameBoard]
     _boardSize: int
@@ -162,11 +163,23 @@ class BoardWidget(QWidget):
 
         :param event: Mouse press event.
         """
+
+        if not self._isInteractive:
+            return
+
+        if event.button() == Qt.MouseButton.RightButton:
+            coordinate = self._pixelToCoordinate(event.position().x(), event.position().y())
+            if coordinate is None:
+                return
+
+            self.tileRightClicked.emit(coordinate[0], coordinate[1])
+            return
+
         if event.button() != Qt.MouseButton.LeftButton:
             super().mousePressEvent(event)
             return
 
-        if not self._isInteractive or not self._isLocalTurn:
+        if not self._isLocalTurn:
             return
 
         coordinate = self._pixelToCoordinate(event.position().x(), event.position().y())
