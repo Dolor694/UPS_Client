@@ -19,3 +19,15 @@ class ColorPalette:
     revealedShipFill: QColor = QColor(255, 59, 92, 68)
     revealedMineFill: QColor = QColor(255, 140, 0, 68)
     revealedWaterFill: QColor = QColor(56, 189, 248, 60)
+
+# Color convertor from QColor to hex
+class ColorConvertor:
+    @staticmethod
+    def colorToHex(color: QColor) -> str:
+        """
+        Converts a QColor into a hex string for the style.
+
+        :param color: The QColor to transform.
+        :returns: Hex color string.
+        """
+        return color.name(QColor.NameFormat.HexRgb)

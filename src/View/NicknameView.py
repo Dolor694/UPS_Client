@@ -1,17 +1,9 @@
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (
-    QFrame,
-    QLabel,
-    QLineEdit,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QFrame, QLabel, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from View.Assets.ColorPalette import ColorPalette
+from View.Assets.ColorPalette import ColorPalette, ColorConvertor
 
 
 class NicknameView(QWidget):
@@ -104,10 +96,10 @@ class NicknameView(QWidget):
         """
         Applies styling to the nickname page.
         """
-        bgHex = self._colorToHex(ColorPalette.backgroundDark)
-        borderHex = self._colorToHex(ColorPalette.gridLine)
-        accentHex = self._colorToHex(ColorPalette.shipPrimary)
-        errorHex = self._colorToHex(ColorPalette.shipHit)
+        bgHex = ColorConvertor.colorToHex(ColorPalette.backgroundDark)
+        borderHex = ColorConvertor.colorToHex(ColorPalette.gridLine)
+        accentHex = ColorConvertor.colorToHex(ColorPalette.shipPrimary)
+        errorHex = ColorConvertor.colorToHex(ColorPalette.shipHit)
 
         self.setStyleSheet(
             f"""
@@ -183,13 +175,3 @@ class NicknameView(QWidget):
 
         self._errorLabel.clear()
         self.nicknameSubmitted.emit(nickname)
-
-    @staticmethod
-    def _colorToHex(color: QColor) -> str:
-        """
-        Converts a QColor into a hex string for the style.
-
-        :param color: The QColor to transform.
-        :returns: Hex color string.
-        """
-        return color.name(QColor.NameFormat.HexRgb)
