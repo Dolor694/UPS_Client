@@ -378,7 +378,7 @@ class MessageParser:
         raise TypeError(f"Unsupported value type for toString: {type(value).__name__}")
 
 
-    @toString.register
+    @toString.register(tuple)
     def _(self, value: tuple[int, int], boardSize: int = 10) -> str:
         """
         Encodes a coordinate tuple into protocol format. (A1...J10)

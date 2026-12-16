@@ -46,7 +46,7 @@ class ShipAsset:
         rect = QRectF(margin, margin, tileSize - 2 * margin, tileSize - 2 * margin)
 
         # Create the path for the ship tile
-        hullPath = ShipAsset._buildHullPath(rect=rect, isHorizontal=isHorizontal, isFront=isFront, isRear=isRear)
+        hullPath = ShipAsset._buildTilePath(rect=rect, isHorizontal=isHorizontal)
         painter.drawPath(hullPath)
         ShipAsset._drawDeck(painter=painter, rect=rect, isHorizontal=isHorizontal)
 
@@ -61,7 +61,7 @@ class ShipAsset:
 
         :param isHit: True if the segment is hit.
         :param isSunk: True if the ship is sunk.
-        :returns: Tuple of (strokeQColor, fillQColor).
+        :returns: strokeQColor and fillQColor.
         """
         if isSunk:
             return (ColorPalette.shipSunk, ColorPalette.shipHitFill)
@@ -73,7 +73,7 @@ class ShipAsset:
 
 
     @staticmethod
-    def _buildHullPath(rect: QRectF, isHorizontal: bool, isFront: bool, isRear: bool) -> QPainterPath:
+    def _buildTilePath(rect: QRectF, isHorizontal: bool) -> QPainterPath:
         """
         Builds a  path for a ship segment.
 
@@ -81,7 +81,7 @@ class ShipAsset:
         :param isHorizontal: True if the ship is horizontal, False if vertical.
         :param isFront: True if the segment is front of the ship.
         :param isRear: True if the segment is the end of the ship.
-        :returns: QPainterPath The path of the tile.
+        :returns: The path of the tile.
         """
         path = QPainterPath()
         left = rect.left()
@@ -93,8 +93,8 @@ class ShipAsset:
 
         # horizontal ship
         if isHorizontal:
-            rightPoint = QPointF(right + rect.width() * 0.12, centerY) if isFront else QPointF(right, centerY)
-            leftPoint = QPointF(left - rect.width() * 0.08, centerY) if isRear else QPointF(left, centerY)
+            rightPoint = QPointF(right, centerY)
+            leftPoint = QPointF(left, centerY)
             path.moveTo(leftPoint)
             path.lineTo(left + rect.width() * 0.2, top)
             path.lineTo(right - rect.width() * 0.25, top)
@@ -105,8 +105,8 @@ class ShipAsset:
             return path
 
         #vertical ship
-        topPoint = QPointF(centerX, top - rect.height() * 0.12) if isFront else QPointF(centerX, top)
-        bottomPoint = QPointF(centerX, bottom + rect.height() * 0.08) if isRear else QPointF(centerX, bottom)
+        topPoint = QPointF(centerX, top)
+        bottomPoint = QPointF(centerX, bottom)
         path.moveTo(topPoint)
         path.lineTo(right, top + rect.height() * 0.25)
         path.lineTo(right, bottom - rect.height() * 0.2)
