@@ -1,5 +1,5 @@
 import socket
-from typing import Optional
+from typing import Callable, Optional
 
 
 class NetworkClient:
@@ -7,8 +7,14 @@ class NetworkClient:
     _receiveBuffer: str
     _sendBuffer: str
     _isConnected: bool
+    _messageProcessor: Optional[object]
+    _messageHandler: Optional[Callable[[str], None]]
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        messageProcessor: Optional[object] = None,
+        messageHandler: Optional[Callable[[str], None]] = None,
+    ) -> None:
         """
         Constructs a TCP network client with buffers for line reading.
         """
@@ -16,6 +22,18 @@ class NetworkClient:
         self._receiveBuffer = ""
         self._sendBuffer = ""
         self._isConnected = False
+        self._messageProcessor = messageProcessor
+        self._messageHandler = messageHandler
+
+
+    def setMessageProcessor(self, messageProcessor: object) -> None:
+        """Sets the object that receives complete protocol lines."""
+        self._messageProcessor = messageProcessor
+
+
+    def setMessageHandler(self, messageHandler: Optional[Callable[[str], None]]) -> None:
+        """Sets a callback that receives complete protocol lines."""
+        self._messageHandler = messageHandler
 
 
     @property
@@ -117,14 +135,12 @@ class NetworkClient:
 
         # Call the processor to process all messages waiting 
         for singleMessage in messages:
-
-            # FIXME: Dummy code to supress the error messages REMOVE
-            mes: str = singleMessage
-            print(mes)
-            # FIXME: The end of the dummy code
-
-            # TODO: Call messageProcessor.processMessage(singleMessage) once implemented.
-            pass
+            if self._messageProcessor is not None:
+                processMessage = getattr(self._messageProcessor, "processMessage", None)
+                if callable(processMessage):
+                    processMessage(singleMessage)
+            if self._messageHandler is not None:
+                self._messageHandler(singleMessage)
 
         # Flush the buffer to send the responses
         self._flushSendBuffer()

@@ -193,6 +193,16 @@ class GameView(QWidget):
             self.setWeaponCooldown(weaponId=weaponId, remainingTurns=turns)
 
 
+    def setTurnStatus(self, message: str) -> None:
+        """Sets the central turn/status label."""
+        self._turnStatusLabel.setText(message)
+
+
+    def setErrorMessage(self, message: str) -> None:
+        """Sets the central turn/status label for an error or notice."""
+        self._turnStatusLabel.setText(message)
+
+
     def getSelectedWeaponId(self) -> str:
         """
         Returns the currently active shot id.

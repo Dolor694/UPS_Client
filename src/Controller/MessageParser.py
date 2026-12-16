@@ -222,10 +222,10 @@ class MessageParser:
         :param payloadText: Turn indicator.
         :returns: ParsedMessage with the turn indicator.
         """
-        if payloadText not in ("YOUR_TURN", "WAIT"):
+        if payloadText not in ("YOUR_TURN", "YOUR TURN", "WAIT"):
             raise ValueError(f"Invalid TURN value: {payloadText}")
 
-        return ParsedMessage(messageType=messageType, payload=(payloadText == "YOUR_TURN"))
+        return ParsedMessage(messageType=messageType, payload=(payloadText in ("YOUR_TURN", "YOUR TURN")))
 
 
     @staticmethod
@@ -290,6 +290,13 @@ class MessageParser:
         """
         return ParsedMessage(messageType=messageType, payload=MessageParser._parseRecoverPayload(payloadText))
 
+    @staticmethod
+    def _handleGameMessage(messageType: str, payloadText: Optional[str]) -> ParsedMessage:
+        """
+        Handles GAME as a full board synchronization payload.
+        """
+        return ParsedMessage(messageType=messageType, payload=MessageParser._parseRecoverPayload(payloadText))
+
     # The map has to be created after the definition of the handle functions
     _messageHandlerMap: dict[str, Callable[[str, Optional[str]], ParsedMessage]] = {
         "OK": _handleNoPayloadMessage,
@@ -307,6 +314,7 @@ class MessageParser:
         "OVER": _handleOverMessage,
         "DISCONNECT": _handleDisconnectMessage,
         "RECOVER": _handleRecoverMessage,
+        "GAME": _handleGameMessage,
     }
 
 

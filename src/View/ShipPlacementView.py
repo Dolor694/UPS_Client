@@ -133,6 +133,13 @@ class PlacementView(QWidget):
         self._syncBoardAndState()
 
 
+    def setStatusMessage(self, message: str) -> None:
+        """
+        Sets the placement status message.
+        """
+        self._statusLabel.setText(message)
+
+
     def getPlacedShips(self) -> list[Ship]:
         """
         Gets all currently placed ships in placement order.
