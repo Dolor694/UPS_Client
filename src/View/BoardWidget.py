@@ -30,10 +30,9 @@ class BoardWidget(QWidget):
         Constructs a board widget rendering the content.
 
         :param boardSize: Square dimension of the board.
-        :param showOwnFleet: True to render ships and unhit own mines on this board.
+        :param showOwnFleet: True to ships ships and mines on a board.
         :param isInteractive: True if clicking will work to interact with the board.
         :param parent: The parent widget.
-        :returns: None.
         """
         super().__init__(parent)
         if boardSize <= 0:
