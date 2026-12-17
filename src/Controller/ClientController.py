@@ -71,7 +71,7 @@ class ClientController(QObject):
 
 
     def connectAndHello(self) -> None:
-        host = os.getenv("UPS_HOST", "127.0.0.1")
+        host = os.getenv("UPS_HOST", "127.28.194.101")
         port = int(os.getenv("UPS_PORT", "12345"))
         try:
             self.network.connectToServer(host, port)
