@@ -99,9 +99,12 @@ class ClientController(QObject):
         # ServerMessageController owns/holds reference to this ClientController and drives updates
         self.serverMessages = ServerMessageController(clientController=self)
 
+        self.network.setServerMessageController(self.serverMessages)
+        self.network.setDisconnectHandler(self.handleConnectionLost)
+
         self.pollTimer = QTimer(self)
         self.pollTimer.setInterval(20)
-        self.pollTimer.timeout.connect(self.serverMessages.poll)
+        self.pollTimer.timeout.connect(self.network.pollMessages)
 
         self._registerScreens()
         self._connectUiSignals()
