@@ -1,45 +1,76 @@
 import socket
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
+
+if TYPE_CHECKING:
+    from Controller.ServerMessageController import ServerMessageController
+
+_MessageLineCallback = Callable[[str], None]
+_DisconnectCallback = Callable[[], None]
 
 
 class NetworkClient:
+    """
+    Non-blocking TCP client managing receive/send line buffers and dispatching
+    complete messages to a ServerMessageController.
+    """
+
     _socket: Optional[socket.socket]
     _receiveBuffer: str
     _sendBuffer: str
     _isConnected: bool
-    _messageProcessor: Optional[object]
-    _messageHandler: Optional[Callable[[str], None]]
-    _disconnectHandler: Optional[Callable[[], None]]
+    _serverMessageController: Optional["ServerMessageController"]
+    _messageHandler: Optional[_MessageLineCallback]
+    _disconnectHandler: Optional[_DisconnectCallback]
     _disconnectPending: bool
 
-    def __init__(self, messageProcessor: Optional[object] = None, messageHandler: Optional[Callable[[str], None]] = None) -> None:
+    def __init__(
+        self,
+        serverMessageController: Optional["ServerMessageController"] = None,
+        messageHandler: Optional[_MessageLineCallback] = None,
+        disconnectHandler: Optional[_DisconnectCallback] = None,
+    ) -> None:
         """
         Constructs a TCP network client with buffers for line reading.
+
+        :param serverMessageController: Controller that processes incoming protocol lines.
+        :param messageHandler: Optional extra callback receiving complete protocol lines.
+        :param disconnectHandler: Optional callback invoked when the connection drops.
         """
         self._socket = None
         self._receiveBuffer = ""
         self._sendBuffer = ""
         self._isConnected = False
-        self._messageProcessor = messageProcessor
+        self._serverMessageController = serverMessageController
         self._messageHandler = messageHandler
-        self._disconnectHandler = None
+        self._disconnectHandler = disconnectHandler
         self._disconnectPending = False
 
+    def setServerMessageController(
+        self,
+        serverMessageController: Optional["ServerMessageController"],
+    ) -> None:
+        """
+        Sets the ServerMessageController that receives complete protocol lines.
 
-    def setMessageProcessor(self, messageProcessor: object) -> None:
-        """Sets the object that receives complete protocol lines."""
-        self._messageProcessor = messageProcessor
+        :param serverMessageController: Target controller or None.
+        """
+        self._serverMessageController = serverMessageController
 
+    def setMessageHandler(self, messageHandler: Optional[_MessageLineCallback]) -> None:
+        """
+        Sets an additional callback that receives complete protocol lines.
 
-    def setMessageHandler(self, messageHandler: Optional[Callable[[str], None]]) -> None:
-        """Sets a callback that receives complete protocol lines."""
+        :param messageHandler: Optional callback taking a single protocol line.
+        """
         self._messageHandler = messageHandler
 
+    def setDisconnectHandler(self, disconnectHandler: Optional[_DisconnectCallback]) -> None:
+        """
+        Sets a callback invoked when an active socket connection is lost.
 
-    def setDisconnectHandler(self, disconnectHandler: Optional[Callable[[], None]]) -> None:
-        """Sets a callback invoked when an active socket connection is lost."""
+        :param disconnectHandler: Optional callback invoked on connection loss.
+        """
         self._disconnectHandler = disconnectHandler
-
 
     @property
     def isConnected(self) -> bool:
@@ -49,7 +80,6 @@ class NetworkClient:
         :returns: True if connected, False otherwise.
         """
         return self._isConnected
-
 
     def connectToServer(self, hostAddress: str, portNumber: int) -> None:
         """
@@ -88,8 +118,11 @@ class NetworkClient:
         self._disconnectPending = False
         self._isConnected = True
 
-
-    def disconnectFromServer(self, notify: bool = True, preserveReceiveBuffer: bool = False) -> None:
+    def disconnectFromServer(
+        self,
+        notify: bool = True,
+        preserveReceiveBuffer: bool = False,
+    ) -> None:
         """
         Closes the socket connection and clears buffers.
 
@@ -109,9 +142,9 @@ class NetworkClient:
                 pass
 
             self._socket = None
+
         if notify and wasConnected and self._disconnectHandler is not None:
             self._disconnectHandler()
-
 
     def sendMessage(self, messageLine: str) -> None:
         """
@@ -119,7 +152,6 @@ class NetworkClient:
 
         :param messageLine: The message to send.
         """
-
         if not self._isConnected or self._socket is None:
             raise ConnectionError("Client is not connected to server")
 
@@ -130,10 +162,10 @@ class NetworkClient:
         self._sendBuffer += formattedLine
         self._flushSendBuffer()
 
-
     def pollMessages(self) -> list[str]:
         """
-        Reads available data and returns all waiting messages split with newline.
+        Reads available data, dispatches complete lines to ServerMessageController,
+        and flushes pending outbound messages.
 
         :returns: List of accepted messages without trailing newline characters.
         """
@@ -144,24 +176,32 @@ class NetworkClient:
 
         messages = self._extractLines()
 
-        # A handler takes precedence so a line is never dispatched twice.
+        # Dispatch each message waiting in the buffer to ServerMessageController
         for singleMessage in messages:
             print(singleMessage)
-            if self._messageHandler is not None:
-                self._messageHandler(singleMessage)
-            elif self._messageProcessor is not None:
-                processMessage = getattr(self._messageProcessor, "processMessage", None)
-                if callable(processMessage):
-                    processMessage(singleMessage)
+            self._dispatchLine(singleMessage)
 
-        # Flush the buffer to send the responses
+        # Flush the buffer to send any responses produced during message handling
         self._flushSendBuffer()
+
         if self._disconnectPending:
             self._disconnectPending = False
             if self._disconnectHandler is not None:
                 self._disconnectHandler()
+
         return messages
 
+    def _dispatchLine(self, messageLine: str) -> None:
+        """
+        Dispatches a single complete line to ServerMessageController and optional handler.
+
+        :param messageLine: Newline-stripped protocol line.
+        """
+        if self._serverMessageController is not None:
+            self._serverMessageController.processMessage(messageLine)
+            
+        if self._messageHandler is not None:
+            self._messageHandler(messageLine)
 
     def _readAvailableBytes(self) -> None:
         """
@@ -187,7 +227,6 @@ class NetworkClient:
 
             self._receiveBuffer += chunk.decode("utf-8", errors="replace")
 
-
     def _extractLines(self) -> list[str]:
         """
         Gets all complete message lines from the receive buffer.
@@ -211,7 +250,6 @@ class NetworkClient:
                 lines.append(line)
 
         return lines
-
 
     def _flushSendBuffer(self) -> None:
         """

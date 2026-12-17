@@ -1,197 +1,281 @@
-# cspell:words COOLDOWNS keepalive
-
-import time
 from enum import Enum
-from typing import Callable, Optional, cast
+from typing import TYPE_CHECKING, Callable, Optional, cast
 
-from Controller.MessageParser import MessageParser, ParsedMessage
-from Controller.NetworkClient import NetworkClient
+if TYPE_CHECKING:
+    from Controller.ClientController import ClientController
 
 
 class ClientState(Enum):
-    AWAIT_HELLO = "await_hello"
-    AWAIT_NICK = "await_nick"
-    LOBBY = "lobby"
-    GAME_SETUP = "game_setup"
-    WAITING_FOR_SETUP = "waiting_for_setup"
-    SHIP_PLACEMENT = "ship_placement"
-    WAITING_FOR_OPPONENT = "waiting_for_opponent"
-    PLAYING = "playing"
+    AWAIT_HELLO = "AWAIT_HELLO"
+    AWAIT_NICK = "AWAIT_NICK"
+    LOBBY = "LOBBY"
+    GAME_SETUP = "GAME_SETUP"
+    WAITING_FOR_SETUP = "WAITING_FOR_SETUP"
+    SHIP_PLACEMENT = "SHIP_PLACEMENT"
+    WAITING_FOR_OPPONENT = "WAITING_FOR_OPPONENT"
+    PLAYING = "PLAYING"
+
+
+_StateMessageKey = tuple[ClientState, str]
+_TransitionHandler = Callable[["ServerMessageController", str], Optional[ClientState]]
 
 
 class ServerMessageController:
-    _network: NetworkClient
-    _parser: MessageParser
-    _messageHandler: Callable[[ParsedMessage], None]
-    _errorHandler: Callable[[str], None]
-    _disconnectHandler: Callable[[], None]
-    _lastPongAt: Optional[float]
+    """
+    Processes incoming server messages according to the client state machine
+    and delegates approved updates to the owned ClientController.
+    """
 
-    _stateMessages: dict[ClientState, frozenset[str]] = {
-        ClientState.AWAIT_HELLO: frozenset({"WELCOME", "RECOVER"}),
-        ClientState.AWAIT_NICK: frozenset({"OK", "ROOMS"}),
-        ClientState.LOBBY: frozenset({"ROOMS", "OK", "LOBBY", "OPPONENT"}),
-        ClientState.GAME_SETUP: frozenset({"OK", "LOBBY", "OPPONENT", "DISCONNECT", "ROOMS"}),
-        ClientState.WAITING_FOR_SETUP: frozenset({"OPPONENT", "LOBBY", "OK", "DISCONNECT", "ROOMS"}),
-        ClientState.SHIP_PLACEMENT: frozenset({"OK", "READY", "START", "DISCONNECT", "ROOMS"}),
-        ClientState.WAITING_FOR_OPPONENT: frozenset({"READY", "START", "DISCONNECT", "ROOMS"}),
-        ClientState.PLAYING: frozenset({
-            "TURN", "UPDATE", "COOLDOWNS", "GAME", "OVER", "DISCONNECT", "ROOMS"
-        }),
-    }
+    clientController: "ClientController"
+    _state: ClientState
+    _handlers: dict[_StateMessageKey, _TransitionHandler]
+    _receiveBuffer: str
 
-    def __init__(
-        self,
-        network: NetworkClient,
-        parser: MessageParser,
-        messageHandler: Callable[[ParsedMessage], None],
-        errorHandler: Callable[[str], None],
-        disconnectHandler: Callable[[], None],
-        isRoomActionPending: Callable[[], bool],
-        pongSender: Callable[[], None],
-    ) -> None:
+    def __init__(self, clientController: "ClientController") -> None:
         """
-        Constructs the state-driven server message dispatcher.
+        Constructs the server message controller bound to a ClientController.
 
-        :param network: Network client supplying polled protocol lines.
-        :param parser: Parser for server protocol messages.
-        :param messageHandler: Callback for state-approved non-global messages.
-        :param errorHandler: Callback for errors shown in the active view.
-        :param disconnectHandler: Callback for unexpected socket disconnects.
-        :param isRoomActionPending: Checks whether a lobby room command is pending.
-        :param pongSender: Sends a PONG response to the server.
+        :param clientController: Owning ClientController instance that executes approved updates.
         """
-        self._network = network
-        self._parser = parser
-        self._messageHandler = messageHandler
-        self._errorHandler = errorHandler
-        self._disconnectHandler = disconnectHandler
-        self._isRoomActionPending = isRoomActionPending
-        self._pongSender = pongSender
-        self.state = ClientState.AWAIT_HELLO
-        self._lastPongAt = None
-        self._network.setMessageHandler(self.processMessage)
-        self._network.setDisconnectHandler(self._handleDisconnect)
+        self.clientController = clientController
+        self._state = ClientState.AWAIT_HELLO
+        self._receiveBuffer = ""
+        self._handlers = {}
+        self._registerHandlers()
 
     @property
-    def lastPongAt(self) -> Optional[float]:
+    def state(self) -> ClientState:
         """
-        Gets the monotonic time of the most recent keepalive response.
+        Returns the current client state in the state machine.
 
-        :returns: Timestamp, or None if no PONG has been received.
+        :returns: Active ClientState.
         """
-        return self._lastPongAt
+        return self._state
 
-    def setState(self, state: ClientState) -> None:
+    def setState(self, newState: ClientState | str) -> None:
         """
-        Updates the active protocol state.
+        Updates the current client state explicitly (e.g. after alert reset).
 
-        :param state: The new client protocol state.
+        :param newState: Target ClientState enum or matching state name string.
         """
-        self.state = state
+        if isinstance(newState, ClientState):
+            self._state = newState
+            return
+        for candidate in ClientState:
+            if candidate.name == newState or candidate.value == newState:
+                self._state = candidate
+                return
 
-    def poll(self) -> list[str]:
+    def poll(self) -> None:
         """
-        Polls the network receive buffer for complete server messages.
+        Polls available data from the network buffer, splits complete newline-terminated
+        messages, and processes each one.
+        """
+        network = self.clientController.network
+        if not getattr(network, "isConnected", False):
+            return
 
-        :returns: The complete protocol lines received during this poll.
-        """
-        return self._network.pollMessages()
+        try:
+            chunk = self._readChunkFromNetwork()
+        except OSError:
+            self.clientController.handleConnectionLost()
+            return
+
+        if chunk is None:
+            return
+
+        if chunk == "":
+            self.clientController.handleConnectionLost()
+            return
+
+        self._receiveBuffer += chunk
+        while "\n" in self._receiveBuffer:
+            rawLine, self._receiveBuffer = self._receiveBuffer.split("\n", 1)
+            line = rawLine.strip("\r")
+            if line:
+                self.processMessage(line)
 
     def processMessage(self, rawLine: str) -> None:
         """
-        Parses and dispatches a server line according to the active state.
+        Parses a single raw protocol line and applies the state machine transition.
 
-        :param rawLine: A complete server protocol line.
+        :param rawLine: Single newline-stripped protocol message from server.
         """
-        try:
-            parsed: ParsedMessage = self._parser.parseMessage(rawLine)
-            if parsed.messageType == "ERROR":
-                code, detail = self._parseErrorPayload(parsed.payload)
-                self._errorHandler(detail or code)
-                return
-            if parsed.messageType == "PONG":
-                self._lastPongAt = time.monotonic()
-                return
-            if parsed.messageType == "PING":
-                self._pongSender()
-                return
-            if parsed.messageType not in self._stateMessages[self.state]:
-                return
+        parsed = self.clientController.parser.parseMessage(rawLine)
+        msgType = parsed.messageType.upper()
 
-            previousState = self.state
-            roomActionPending = self._isRoomActionPending()
-            self._messageHandler(parsed)
-            self._updateState(previousState, parsed, roomActionPending)
-        except (ValueError, KeyError, IndexError, TypeError, ConnectionError) as error:
-            self._errorHandler(str(error))
-
-    @staticmethod
-    def _parseErrorPayload(payload: object) -> tuple[str, str]:
-        """
-        Narrows and validates the protocol ERROR payload.
-
-        :param payload: Parsed payload from MessageParser.
-        :returns: Tuple containing error code and error detail.
-        """
-        if not isinstance(payload, tuple):
-            raise ValueError("Invalid ERROR payload")
-
-        typedPayload = cast(tuple[object, ...], payload)
-        if len(typedPayload) != 2:
-            raise ValueError("Invalid ERROR payload")
-
-        code, detail = typedPayload
-        if not isinstance(code, str) or not isinstance(detail, str):
-            raise ValueError("Invalid ERROR payload")
-
-        return code, detail
-
-    def _handleDisconnect(self) -> None:
-        """Delegates an unexpected connection loss to the UI controller."""
-        self._disconnectHandler()
-
-    def _updateState(
-        self,
-        previousState: ClientState,
-        message: ParsedMessage,
-        roomActionPending: bool,
-    ) -> None:
-        """
-        Applies state transitions after the message's effects are handled.
-
-        :param previousState: State in which the message arrived.
-        :param message: The parsed message.
-        :param roomActionPending: Whether a room action was pending before handling.
-        """
-        messageType = message.messageType
-        if messageType in ("DISCONNECT", "OVER"):
-            self.state = ClientState.LOBBY
+        # Global rules across all states: PING, PONG, and ERROR
+        if msgType == "PING":
+            self.clientController.sendPong()
             return
 
-        if previousState == ClientState.AWAIT_HELLO:
-            if messageType == "WELCOME":
-                self.state = ClientState.AWAIT_NICK
-            elif messageType == "RECOVER":
-                self.state = ClientState.PLAYING
-        elif previousState == ClientState.AWAIT_NICK and messageType == "OK":
-            self.state = ClientState.LOBBY
-        elif previousState == ClientState.LOBBY:
-            if messageType == "OK" and roomActionPending:
-                self.state = ClientState.GAME_SETUP
-            elif messageType == "LOBBY":
-                self.state = (
-                    ClientState.WAITING_FOR_SETUP
-                    if message.payload == "WAITING"
-                    else ClientState.GAME_SETUP
-                )
-        elif previousState in (ClientState.GAME_SETUP, ClientState.WAITING_FOR_SETUP):
-            if messageType == "LOBBY":
-                self.state = ClientState.SHIP_PLACEMENT
-        elif previousState == ClientState.SHIP_PLACEMENT:
-            if messageType == "OK":
-                self.state = ClientState.WAITING_FOR_OPPONENT
-            elif messageType == "START":
-                self.state = ClientState.PLAYING
-        elif previousState == ClientState.WAITING_FOR_OPPONENT and messageType == "START":
-            self.state = ClientState.PLAYING
+        if msgType == "PONG":
+            self.clientController.dispatchMessage(rawLine)
+            return
+
+        if msgType == "ERROR":
+            detail = self._extractErrorMessage(parsed.payload)
+            self.clientController.showError(detail)
+            return
+
+        handler = self._handlers.get((self._state, msgType))
+        if handler is None:
+            self.clientController.showError(
+                f"Unexpected {msgType} in state {self._state.name}"
+            )
+            return
+
+        nextState = handler(self, rawLine)
+        if nextState is not None:
+            self._state = nextState
+
+    def _readChunkFromNetwork(self) -> Optional[str]:
+        """
+        Reads currently buffered/available text from the underlying NetworkClient.
+
+        :returns: Received string chunk, empty string on EOF/close, or None if no data ready.
+        """
+        network = self.clientController.network
+        for methodName in ("pollReceive", "readAvailable", "receiveLine", "recvText"):
+            reader = getattr(network, methodName, None)
+            if callable(reader):
+                result = reader()
+                if result is None:
+                    return None
+                if isinstance(result, bytes):
+                    return result.decode("utf-8", errors="replace")
+                return str(result)
+        return None
+
+    @staticmethod
+    def _extractErrorMessage(payload: object) -> str:
+        """
+        Extracts a human-readable error message from parsed ERROR payload.
+
+        :param payload: Parsed payload object from MessageParser.
+        :returns: Formatted error message string.
+        """
+        rawPayload = payload
+        if isinstance(payload, tuple):
+            items = cast(tuple[object, ...], payload)
+            parts: list[str] = []
+            for item in items:
+                if item is not None:
+                    text = str(item)
+                    if text:
+                        parts.append(text)
+            if parts:
+                return parts[-1] if len(parts) == 1 else f"{parts[0]}: {parts[1]}"
+        if rawPayload is None:
+            return "Server returned an unspecified error."
+        return str(rawPayload)
+
+    def _registerHandlers(self) -> None:
+        """
+        Registers (ClientState, MessageType) -> transition handler mappings.
+        """
+        self._handlers = {
+            # AWAIT_HELLO
+            (ClientState.AWAIT_HELLO, "WELCOME"): _onWelcome,
+            (ClientState.AWAIT_HELLO, "RECOVER"): _onRecover,
+            # AWAIT_NICK
+            (ClientState.AWAIT_NICK, "OK"): _onNickOk,
+            (ClientState.AWAIT_NICK, "ROOMS"): _onDispatchKeepState,
+            # LOBBY
+            (ClientState.LOBBY, "ROOMS"): _onDispatchKeepState,
+            (ClientState.LOBBY, "OK"): _onLobbyOk,
+            (ClientState.LOBBY, "LOBBY"): _onLobbyStatus,
+            (ClientState.LOBBY, "OPPONENT"): _onDispatchKeepState,
+            # GAME_SETUP
+            (ClientState.GAME_SETUP, "OK"): _onDispatchKeepState,
+            (ClientState.GAME_SETUP, "LOBBY"): _onSetupLobby,
+            (ClientState.GAME_SETUP, "OPPONENT"): _onDispatchKeepState,
+            (ClientState.GAME_SETUP, "DISCONNECT"): _onDisconnect,
+            (ClientState.GAME_SETUP, "ROOMS"): _onDispatchKeepState,
+            # WAITING_FOR_SETUP
+            (ClientState.WAITING_FOR_SETUP, "OPPONENT"): _onDispatchKeepState,
+            (ClientState.WAITING_FOR_SETUP, "LOBBY"): _onSetupLobby,
+            (ClientState.WAITING_FOR_SETUP, "OK"): _onDispatchKeepState,
+            (ClientState.WAITING_FOR_SETUP, "DISCONNECT"): _onDisconnect,
+            (ClientState.WAITING_FOR_SETUP, "ROOMS"): _onDispatchKeepState,
+            # SHIP_PLACEMENT
+            (ClientState.SHIP_PLACEMENT, "OK"): _onPlacementOk,
+            (ClientState.SHIP_PLACEMENT, "READY"): _onDispatchKeepState,
+            (ClientState.SHIP_PLACEMENT, "START"): _onStart,
+            (ClientState.SHIP_PLACEMENT, "DISCONNECT"): _onDisconnect,
+            (ClientState.SHIP_PLACEMENT, "ROOMS"): _onDispatchKeepState,
+            # WAITING_FOR_OPPONENT
+            (ClientState.WAITING_FOR_OPPONENT, "READY"): _onDispatchKeepState,
+            (ClientState.WAITING_FOR_OPPONENT, "START"): _onStart,
+            (ClientState.WAITING_FOR_OPPONENT, "DISCONNECT"): _onDisconnect,
+            (ClientState.WAITING_FOR_OPPONENT, "ROOMS"): _onDispatchKeepState,
+            # PLAYING
+            (ClientState.PLAYING, "TURN"): _onDispatchKeepState,
+            (ClientState.PLAYING, "UPDATE"): _onDispatchKeepState,
+            (ClientState.PLAYING, "COOLDOWNS"): _onDispatchKeepState,
+            (ClientState.PLAYING, "GAME"): _onDispatchKeepState,
+            (ClientState.PLAYING, "OVER"): _onOver,
+            (ClientState.PLAYING, "DISCONNECT"): _onDisconnect,
+            (ClientState.PLAYING, "ROOMS"): _onDispatchKeepState,
+        }
+
+
+def _onDispatchKeepState(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return smc.state
+
+
+def _onWelcome(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.AWAIT_NICK
+
+
+def _onRecover(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.PLAYING
+
+
+def _onNickOk(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.LOBBY
+
+
+def _onLobbyOk(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    if smc.clientController.room is not None:
+        return ClientState.GAME_SETUP
+    return ClientState.LOBBY
+
+
+def _onLobbyStatus(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    if smc.state == ClientState.LOBBY:
+        return ClientState.GAME_SETUP
+    if smc.state in (ClientState.GAME_SETUP, ClientState.WAITING_FOR_SETUP):
+        return ClientState.SHIP_PLACEMENT
+    return smc.state
+
+
+def _onSetupLobby(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.SHIP_PLACEMENT
+
+
+def _onPlacementOk(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.WAITING_FOR_OPPONENT
+
+
+def _onStart(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.PLAYING
+
+
+def _onOver(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.GAME_SETUP
+
+
+def _onDisconnect(smc: ServerMessageController, rawLine: str) -> ClientState:
+    smc.clientController.dispatchMessage(rawLine)
+    return ClientState.LOBBY
