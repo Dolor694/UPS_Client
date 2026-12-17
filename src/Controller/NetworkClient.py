@@ -146,6 +146,7 @@ class NetworkClient:
 
         # A handler takes precedence so a line is never dispatched twice.
         for singleMessage in messages:
+            print(singleMessage)
             if self._messageHandler is not None:
                 self._messageHandler(singleMessage)
             elif self._messageProcessor is not None:
