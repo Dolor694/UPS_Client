@@ -12,6 +12,7 @@ class ScreenState(Enum):
     ROOM = "room"
     PLACEMENT = "placement"
     GAME = "game"
+    ALERT = "alert"
 
 
 class MainWindow(QMainWindow):

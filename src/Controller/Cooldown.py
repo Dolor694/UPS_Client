@@ -60,6 +60,19 @@ class Cooldown:
             self._cooldownMap[shotType] = self._maxCooldown
 
 
+    def setCooldown(self, shotType: ShotType, remainingTurns: int) -> None:
+        """
+        Sets the remaining cooldown for one special shot.
+
+        :param shotType: The shot type to update.
+        :param remainingTurns: Remaining turns until the shot is ready.
+        """
+        if remainingTurns < 0:
+            raise ValueError("Cooldown cannot be negative")
+        if shotType != ShotType.SINGLE:
+            self._cooldownMap[shotType] = remainingTurns
+
+
     def decreaseCooldowns(self) -> None:
         """
         Decreases all cooldowns by one to the minimum of 0.

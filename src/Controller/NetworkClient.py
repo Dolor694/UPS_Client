@@ -9,12 +9,10 @@ class NetworkClient:
     _isConnected: bool
     _messageProcessor: Optional[object]
     _messageHandler: Optional[Callable[[str], None]]
+    _disconnectHandler: Optional[Callable[[], None]]
+    _disconnectPending: bool
 
-    def __init__(
-        self,
-        messageProcessor: Optional[object] = None,
-        messageHandler: Optional[Callable[[str], None]] = None,
-    ) -> None:
+    def __init__(self, messageProcessor: Optional[object] = None, messageHandler: Optional[Callable[[str], None]] = None) -> None:
         """
         Constructs a TCP network client with buffers for line reading.
         """
@@ -24,6 +22,8 @@ class NetworkClient:
         self._isConnected = False
         self._messageProcessor = messageProcessor
         self._messageHandler = messageHandler
+        self._disconnectHandler = None
+        self._disconnectPending = False
 
 
     def setMessageProcessor(self, messageProcessor: object) -> None:
@@ -34,6 +34,11 @@ class NetworkClient:
     def setMessageHandler(self, messageHandler: Optional[Callable[[str], None]]) -> None:
         """Sets a callback that receives complete protocol lines."""
         self._messageHandler = messageHandler
+
+
+    def setDisconnectHandler(self, disconnectHandler: Optional[Callable[[], None]]) -> None:
+        """Sets a callback invoked when an active socket connection is lost."""
+        self._disconnectHandler = disconnectHandler
 
 
     @property
@@ -60,9 +65,9 @@ class NetworkClient:
         if portNumber <= 0 or portNumber > 65535:
             raise ValueError("Port number must be between 1 and 65535")
 
-        # Disconnect from an existing server before new connection
+        # Disconnect from the server before new connection
         if self._isConnected:
-            self.disconnectFromServer()
+            self.disconnectFromServer(notify=False)
 
         # Create the socket
         clientSocket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -80,26 +85,32 @@ class NetworkClient:
         self._socket = clientSocket
         self._receiveBuffer = ""
         self._sendBuffer = ""
+        self._disconnectPending = False
         self._isConnected = True
 
 
-    def disconnectFromServer(self) -> None:
+    def disconnectFromServer(self, notify: bool = True, preserveReceiveBuffer: bool = False) -> None:
         """
         Closes the socket connection and clears buffers.
+
+        :param notify: Whether to notify the disconnect callback.
+        :param preserveReceiveBuffer: Whether complete lines already read should still be processed.
         """
+        wasConnected = self._isConnected
         self._isConnected = False
-        self._receiveBuffer = ""
+        if not preserveReceiveBuffer:
+            self._receiveBuffer = ""
         self._sendBuffer = ""
 
-        if self._socket is None:
-            return
+        if self._socket is not None:
+            try:
+                self._socket.close()
+            except OSError:
+                pass
 
-        try:
-            self._socket.close()
-        except OSError:
-            pass
-
-        self._socket = None
+            self._socket = None
+        if notify and wasConnected and self._disconnectHandler is not None:
+            self._disconnectHandler()
 
 
     def sendMessage(self, messageLine: str) -> None:
@@ -133,17 +144,21 @@ class NetworkClient:
 
         messages = self._extractLines()
 
-        # Call the processor to process all messages waiting 
+        # A handler takes precedence so a line is never dispatched twice.
         for singleMessage in messages:
-            if self._messageProcessor is not None:
+            if self._messageHandler is not None:
+                self._messageHandler(singleMessage)
+            elif self._messageProcessor is not None:
                 processMessage = getattr(self._messageProcessor, "processMessage", None)
                 if callable(processMessage):
                     processMessage(singleMessage)
-            if self._messageHandler is not None:
-                self._messageHandler(singleMessage)
 
         # Flush the buffer to send the responses
         self._flushSendBuffer()
+        if self._disconnectPending:
+            self._disconnectPending = False
+            if self._disconnectHandler is not None:
+                self._disconnectHandler()
         return messages
 
 
@@ -160,11 +175,13 @@ class NetworkClient:
             except BlockingIOError:
                 return
             except OSError:
-                self.disconnectFromServer()
+                self.disconnectFromServer(notify=False, preserveReceiveBuffer=True)
+                self._disconnectPending = True
                 return
 
             if not chunk:
-                self.disconnectFromServer()
+                self.disconnectFromServer(notify=False, preserveReceiveBuffer=True)
+                self._disconnectPending = True
                 return
 
             self._receiveBuffer += chunk.decode("utf-8", errors="replace")

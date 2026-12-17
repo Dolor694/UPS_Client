@@ -12,6 +12,7 @@ class AlertType(Enum):
     DISCONNECTED = "disconnected"
     ENEMY_DISCONNECTED = "enemy_disconnected"
     VICTORY = "victory"
+    DEFEAT = "defeat"
 
 
 class AlertView(QWidget):
@@ -98,6 +99,11 @@ class AlertView(QWidget):
             defaultMessage = "All enemy ships have been destroyed. Mission complete."
             buttonText = "Back to Lobby"
             accentColor = ColorPalette.shipPrimary
+        elif kind == AlertType.DEFEAT:
+            titleText = "DEFEAT"
+            defaultMessage = "Your fleet has been destroyed."
+            buttonText = "Back to Lobby"
+            accentColor = ColorPalette.shipHit
         elif kind == AlertType.ENEMY_DISCONNECTED:
             titleText = "ENEMY DISCONNECTED"
             defaultMessage = "Your opponent has lost connection or left the match."

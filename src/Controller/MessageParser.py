@@ -302,6 +302,7 @@ class MessageParser:
         "OK": _handleNoPayloadMessage,
         "READY": _handleNoPayloadMessage,
         "PONG": _handleNoPayloadMessage,
+        "PING": _handleNoPayloadMessage,
         "WELCOME": _handleWelcomeMessage,
         "ERROR": _handleErrorMessage,
         "ROOMS": _handleRoomsMessage,
