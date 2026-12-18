@@ -49,8 +49,6 @@ class ModeToggleSwitch(QAbstractButton):
 
         :param event: Paint event object.
         """
-        super().paintEvent(event)
-
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
@@ -163,6 +161,12 @@ class RoomView(QWidget):
         self._syncModeLabel()
         self._demoSwitch.update()
 
+    def isDemoMode(self) -> bool:
+        """
+        Returns whether demo mode is selected.
+        """
+        return self._demoSwitch.isChecked()
+
 
     def setStartEnabled(self, enabled: bool) -> None:
         """
@@ -228,11 +232,15 @@ class RoomView(QWidget):
         self._startButton.setObjectName("StartButton")
         self._startButton.setCursor(Qt.CursorShape.PointingHandCursor)
 
+        modeControlsLayout = QHBoxLayout()
+        modeControlsLayout.setSpacing(8)
+        modeControlsLayout.addWidget(self._modeSwitchLabel)
+        modeControlsLayout.addWidget(self._demoSwitch)
+        modeControlsLayout.addWidget(self._startButton)
+
         bottomLayout.addWidget(self._statusLabel, stretch=1)
         bottomLayout.addWidget(self._waitingLabel)
-        bottomLayout.addWidget(self._modeSwitchLabel)
-        bottomLayout.addWidget(self._demoSwitch)
-        bottomLayout.addWidget(self._startButton)
+        bottomLayout.addLayout(modeControlsLayout)
 
         mainLayout.addLayout(headerLayout)
         mainLayout.addLayout(playersLayout, stretch=1)

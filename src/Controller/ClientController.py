@@ -185,8 +185,7 @@ class ClientController(QObject):
         self.lobbyView.createRoomRequested.connect(self._createRoom)
         self.lobbyView.roomSelected.connect(self._joinRoom)
         self.roomView.leaveRoomRequested.connect(self._leaveRoom)
-        self.roomView.startGameRequested.connect(self._sendStartPlaceholder)
-        self.roomView.demoModeChanged.connect(self._setDemoMode)
+        self.roomView.startGameRequested.connect(self._startGame)
         self.placementView.fleetSubmitted.connect(self._submitFleet)
         self.gameView.attackRequested.connect(self._submitAttack)
         self.gameView.resignRequested.connect(self._quitGame)
@@ -236,19 +235,15 @@ class ClientController(QObject):
         self._pendingLeaveRoom = True
         self.network.sendMessage(self.parser.buildSimpleCommand("QUIT"))
 
-    def _sendStartPlaceholder(self) -> None:
+    def _startGame(self) -> None:
         """
-        Informs the user that game start is controlled by the server.
+        Sends the selected game mode to start game setup on the server.
         """
-        self.roomView.setErrorMessage("Waiting for server to start the game...")
-
-    def _setDemoMode(self, isDemo: bool) -> None:
-        """
-        Sends the selected gamemode to the server.
-
-        :param isDemo: True for demo mode, False for standard mode.
-        """
-        self.network.sendMessage(self.parser.toString(GamemodeCommand(isDemo=isDemo)))
+        self.network.sendMessage(
+            self.parser.toString(
+                GamemodeCommand(isDemo=self.roomView.isDemoMode())
+            )
+        )
 
     def _submitFleet(self, ships: list[Ship], mineCoordinate: tuple[int, int] | None) -> None:
         """
