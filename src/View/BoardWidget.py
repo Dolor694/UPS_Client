@@ -120,6 +120,7 @@ class BoardWidget(QWidget):
         self._drawTiles(painter=painter, tileSize=tileSize)
         if self._showOwnFleet:
             self._drawOwnFleet(painter=painter, tileSize=tileSize)
+            self._drawOwnShotOverlays(painter=painter, tileSize=tileSize)
 
         self._drawGridLines(painter=painter, tileSize=tileSize)
         self._drawHoverHighlight(painter=painter, tileSize=tileSize)
@@ -320,6 +321,26 @@ class BoardWidget(QWidget):
             minePixmap = MineAsset.createPixmap(tileSize=tileSize, isTriggered=isTriggered)
 
             painter.drawPixmap(mineCol * tileSize, mineRow * tileSize, minePixmap)
+
+
+    def _drawOwnShotOverlays(self, painter: QPainter, tileSize: int) -> None:
+        """
+        Draws incoming shot markers above the own fleet.
+
+        :param painter: An active painter. (Translated to the origin)
+        :param tileSize: Square tile size in pixels.
+        """
+        if self._board is None:
+            return
+
+        for rowIndex in range(self._boardSize):
+            for colIndex in range(self._boardSize):
+                tile = self._board.getTile(rowIndex, colIndex)
+                if tile.state != TileState.SHOT:
+                    continue
+
+                overlay: QPixmap = TileAsset.createShotOverlayPixmap(tile=tile, tileSize=tileSize)
+                painter.drawPixmap(colIndex * tileSize, rowIndex * tileSize, overlay)
 
 
     def _drawSingleShip(self, painter: QPainter, ship: Ship, tileSize: int) -> None:

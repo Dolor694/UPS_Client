@@ -341,6 +341,7 @@ class ClientController(QObject):
         """
         if isShipPlacement:
             self._localReady = True
+            self.placementView.setFleetSubmitted(True)
             self.placementView.setStatusMessage("Fleet accepted. Waiting for the opponent...")
             return
 
@@ -456,10 +457,15 @@ class ClientController(QObject):
         localIndex = 0 if starts else 1
         first = self.player if localIndex == 0 else opponent
         second = opponent if localIndex == 0 else self.player
-        self.room.initializeGame(
+        context = self.room.initializeGame(
             firstPlayer=first,
             secondPlayer=second,
             localPlayerIndex=localIndex,
+        )
+        context.placeFleet(
+            playerIndex=context.localPlayerIndex,
+            ships=self.placementView.getPlacedShips(),
+            mineCoordinate=self.placementView.getMineCoordinate(),
         )
         self._refreshGameBoards()
         self.gameView.setLocalTurn(starts)
@@ -605,6 +611,7 @@ class ClientController(QObject):
         elif current == ScreenState.ROOM:
             self.roomView.setErrorMessage(message)
         elif current == ScreenState.PLACEMENT:
+            self.placementView.setFleetSubmitted(False)
             self.placementView.setStatusMessage(message)
         elif current == ScreenState.GAME:
             self.gameView.setErrorMessage(message)

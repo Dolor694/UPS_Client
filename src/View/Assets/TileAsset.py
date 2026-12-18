@@ -71,6 +71,39 @@ class TileAsset:
 
 
     @staticmethod
+    def createShotOverlayPixmap(tile: Tile, tileSize: int) -> QPixmap:
+        """
+        Creates a transparent tile overlay for a shot marker.
+
+        :param tile: Tile whose shot marker should be drawn.
+        :param tileSize: Width and height of the square tile in pixels.
+        :returns: Transparent pixmap containing the shot marker.
+        """
+        if tileSize <= 0:
+            raise ValueError("Tile size must be positive")
+
+        pixmap = QPixmap(tileSize, tileSize)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        if tile.state != TileState.SHOT:
+            return pixmap
+
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        if tile.type == TileType.MINE:
+            minePixmap = MineAsset.createPixmap(tileSize=tileSize, isTriggered=True)
+            painter.drawPixmap(0, 0, minePixmap)
+            TileAsset._drawCross(painter=painter, tileSize=tileSize, color=ColorPalette.markerShipHit)
+        elif tile.type == TileType.SHIP:
+            TileAsset._drawCross(painter=painter, tileSize=tileSize, color=ColorPalette.markerShipHit)
+        else:
+            TileAsset._drawCross(painter=painter, tileSize=tileSize, color=ColorPalette.markerWaterHit)
+
+        painter.end()
+        return pixmap
+
+
+    @staticmethod
     def _drawRevealedOverlay(painter: QPainter, tile: Tile, tileSize: int) -> None:
         """
         Fills a revealed tile semi transparent based on the tile type.

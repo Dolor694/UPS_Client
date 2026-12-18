@@ -93,6 +93,7 @@ class PlacementView(QWidget):
     _isHorizontal: bool
     _placedShips: dict[str, Ship]
     _mineCoordinate: Optional[tuple[int, int]]
+    _fleetSubmitted: bool
 
     def __init__(self, boardSize: int = 10, shipLengths: Optional[list[int]] = None, includeMine: bool = True, parent: Optional[QWidget] = None) -> None:
         """
@@ -108,6 +109,7 @@ class PlacementView(QWidget):
         self._isHorizontal = True
         self._placedShips = {}
         self._mineCoordinate = None
+        self._fleetSubmitted = False
         self._itemWidgets = {}
 
         lengths = shipLengths if shipLengths is not None else [5, 4, 3, 3, 2]
@@ -127,10 +129,21 @@ class PlacementView(QWidget):
         """
         self._placedShips.clear()
         self._mineCoordinate = None
+        self._fleetSubmitted = False
         self._board = GameBoard(True)
         self._selectedItemId = self._itemsToPlace[0].itemId if self._itemsToPlace else None
         self._statusLabel.setText("Select a ship or mine on the right and click on the board.")
         self._syncBoardAndState()
+
+
+    def setFleetSubmitted(self, submitted: bool) -> None:
+        """
+        Updates whether the current fleet has been submitted to the server.
+
+        :param submitted: True after sending or accepting the fleet.
+        """
+        self._fleetSubmitted = submitted
+        self._submitButton.setEnabled(not submitted and self._allObjectsPlaced())
 
 
     def setStatusMessage(self, message: str) -> None:
@@ -682,7 +695,9 @@ class PlacementView(QWidget):
 
         self._board = board
         self._boardWidget.setBoard(self._board)
-        self._submitButton.setEnabled(self._allObjectsPlaced())
+        self._submitButton.setEnabled(
+            not self._fleetSubmitted and self._allObjectsPlaced()
+        )
         self._refreshPaletteStates()
 
 
@@ -736,4 +751,8 @@ class PlacementView(QWidget):
             self._statusLabel.setText("Place all ships and the mine before sending the fleet.")
             return
 
+        if self._fleetSubmitted:
+            return
+
+        self._fleetSubmitted = True
         self.fleetSubmitted.emit(self.getPlacedShips(), self._mineCoordinate)
