@@ -352,9 +352,12 @@ class ClientController(QObject):
         elif self._pendingJoinRoomId is not None:
             joinedId = self._pendingJoinRoomId
             self._pendingJoinRoomId = None
-            self.room = Room(roomId=joinedId, ownerName=self.opponentName or "HOST")
+            roomInfo = self.lobby.getRoom(joinedId)
+            opponentName = roomInfo.ownerName if roomInfo is not None else "HOST"
+            self.opponentName = opponentName
+            self.room = Room(roomId=joinedId, ownerName=opponentName)
             self.roomView.setRoomIdentifier(joinedId)
-            self.roomView.setPlayers(self.player.name, self.opponentName or None)
+            self.roomView.setPlayers(self.player.name, opponentName)
             self.roomView.setOwnerState(False)
             self.mainWindow.setScreenState(ScreenState.ROOM)
 
