@@ -45,6 +45,7 @@ class ClientController(QObject):
     isConnected: bool
     _pendingJoinRoomId: Optional[int]
     _pendingCreateRoom: bool
+    _pendingLeaveRoom: bool
     _localReady: bool
     _opponentReady: bool
 
@@ -92,6 +93,7 @@ class ClientController(QObject):
         self.isConnected = False
         self._pendingJoinRoomId = None
         self._pendingCreateRoom = False
+        self._pendingLeaveRoom = False
         self._localReady = False
         self._opponentReady = False
         self._dispatchMap = self._initDispatchMap()
@@ -213,6 +215,7 @@ class ClientController(QObject):
         """
         self._pendingCreateRoom = True
         self._pendingJoinRoomId = None
+        self._pendingLeaveRoom = False
         self.network.sendMessage(self.parser.buildSimpleCommand("CREATE"))
 
     def _joinRoom(self, roomId: int) -> None:
@@ -223,12 +226,14 @@ class ClientController(QObject):
         """
         self._pendingJoinRoomId = roomId
         self._pendingCreateRoom = False
+        self._pendingLeaveRoom = False
         self.network.sendMessage(self.parser.toString(JoinRoomCommand(roomIdentifier=roomId)))
 
     def _leaveRoom(self) -> None:
         """
         Sends QUIT to leave the current room.
         """
+        self._pendingLeaveRoom = True
         self.network.sendMessage(self.parser.buildSimpleCommand("QUIT"))
 
     def _sendStartPlaceholder(self) -> None:
@@ -346,7 +351,6 @@ class ClientController(QObject):
 
         if self._pendingCreateRoom:
             self._pendingCreateRoom = False
-            self.room = Room(roomId=0, ownerName=self.player.name)
             self.roomView.setPlayers(self.player.name, None)
             self.roomView.setOwnerState(True)
             self.mainWindow.setScreenState(ScreenState.ROOM)
@@ -358,6 +362,25 @@ class ClientController(QObject):
             self.roomView.setPlayers(self.player.name, self.opponentName or None)
             self.roomView.setOwnerState(False)
             self.mainWindow.setScreenState(ScreenState.ROOM)
+
+    def isRoomCreationPending(self) -> bool:
+        """
+        Returns whether the client is awaiting confirmation of a room creation request.
+        """
+        return self._pendingCreateRoom
+
+    def isRoomLeavePending(self) -> bool:
+        """
+        Returns whether the client is awaiting confirmation of a room leave request.
+        """
+        return self._pendingLeaveRoom
+
+    def applyRoomLeaveConfirmed(self) -> None:
+        """
+        Returns to the lobby after the server confirms leaving the room.
+        """
+        self.resetMatchState()
+        self.mainWindow.setScreenState(ScreenState.LOBBY)
 
     def applyLobbyStatus(self, status: str, fromState: str) -> None:
         """
@@ -575,6 +598,7 @@ class ClientController(QObject):
         """
         self._pendingCreateRoom = False
         self._pendingJoinRoomId = None
+        self._pendingLeaveRoom = False
         current = self.mainWindow.currentScreenState()
         if current == ScreenState.NICKNAME:
             self.nicknameView.setErrorMessage(message)
@@ -605,6 +629,7 @@ class ClientController(QObject):
         self.room = None
         self.opponentName = ""
         self.opponentStatus = "WAITING"
+        self._pendingLeaveRoom = False
         self._localReady = False
         self._opponentReady = False
 
@@ -655,7 +680,9 @@ class ClientController(QObject):
 
 
     def _onOkMessage(self, _payload: object) -> None:
-        if self.serverMessages.state == ClientState.AWAIT_NICK:
+        if self._pendingLeaveRoom:
+            self.applyRoomLeaveConfirmed()
+        elif self.serverMessages.state == ClientState.AWAIT_NICK:
             self.applyNickConfirmed()
         elif self.serverMessages.state == ClientState.SHIP_PLACEMENT:
             self.applyRoomActionConfirmed(isShipPlacement=True)

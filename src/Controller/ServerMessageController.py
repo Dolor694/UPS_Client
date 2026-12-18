@@ -14,6 +14,7 @@ class ClientState(Enum):
     SHIP_PLACEMENT = "SHIP_PLACEMENT"
     WAITING_FOR_OPPONENT = "WAITING_FOR_OPPONENT"
     PLAYING = "PLAYING"
+    DISCONNECTED = "DISCONNECTED"
 
 
 _StateMessageKey = tuple[ClientState, str]
@@ -110,7 +111,6 @@ class ServerMessageController:
             return
 
         if msgType == "PONG":
-            self.clientController.dispatchMessage(rawLine)
             return
 
         if msgType == "ERROR":
@@ -187,7 +187,7 @@ class ServerMessageController:
             (ClientState.LOBBY, "LOBBY"): _onLobbyStatus,
             (ClientState.LOBBY, "OPPONENT"): _onDispatchKeepState,
             # GAME_SETUP
-            (ClientState.GAME_SETUP, "OK"): _onDispatchKeepState,
+            (ClientState.GAME_SETUP, "OK"): _onRoomActionOk,
             (ClientState.GAME_SETUP, "LOBBY"): _onSetupLobby,
             (ClientState.GAME_SETUP, "OPPONENT"): _onDispatchKeepState,
             (ClientState.GAME_SETUP, "DISCONNECT"): _onDisconnect,
@@ -195,7 +195,7 @@ class ServerMessageController:
             # WAITING_FOR_SETUP
             (ClientState.WAITING_FOR_SETUP, "OPPONENT"): _onDispatchKeepState,
             (ClientState.WAITING_FOR_SETUP, "LOBBY"): _onSetupLobby,
-            (ClientState.WAITING_FOR_SETUP, "OK"): _onDispatchKeepState,
+            (ClientState.WAITING_FOR_SETUP, "OK"): _onRoomActionOk,
             (ClientState.WAITING_FOR_SETUP, "DISCONNECT"): _onDisconnect,
             (ClientState.WAITING_FOR_SETUP, "ROOMS"): _onDispatchKeepState,
             # SHIP_PLACEMENT
@@ -241,10 +241,21 @@ def _onNickOk(smc: ServerMessageController, rawLine: str) -> ClientState:
 
 
 def _onLobbyOk(smc: ServerMessageController, rawLine: str) -> ClientState:
+    isRoomCreation = smc.clientController.isRoomCreationPending()
     smc.clientController.dispatchMessage(rawLine)
-    if smc.clientController.room is not None:
+    if isRoomCreation:
         return ClientState.GAME_SETUP
+    if smc.clientController.room is not None:
+        return ClientState.WAITING_FOR_SETUP
     return ClientState.LOBBY
+
+
+def _onRoomActionOk(smc: ServerMessageController, rawLine: str) -> ClientState:
+    isRoomLeave = smc.clientController.isRoomLeavePending()
+    smc.clientController.dispatchMessage(rawLine)
+    if isRoomLeave:
+        return ClientState.LOBBY
+    return smc.state
 
 
 def _onLobbyStatus(smc: ServerMessageController, rawLine: str) -> ClientState:
