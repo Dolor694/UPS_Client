@@ -121,6 +121,8 @@ class BoardWidget(QWidget):
         if self._showOwnFleet:
             self._drawOwnFleet(painter=painter, tileSize=tileSize)
             self._drawOwnShotOverlays(painter=painter, tileSize=tileSize)
+        else:
+            self._drawSunkShips(painter=painter, tileSize=tileSize)
 
         self._drawGridLines(painter=painter, tileSize=tileSize)
         self._drawHoverHighlight(painter=painter, tileSize=tileSize)
@@ -335,12 +337,51 @@ class BoardWidget(QWidget):
 
         for rowIndex in range(self._boardSize):
             for colIndex in range(self._boardSize):
-                tile = self._board.getTile(rowIndex, colIndex)
-                if tile.state != TileState.SHOT:
-                    continue
+                self._drawShotOverlay(painter=painter, rowIndex=rowIndex, colIndex=colIndex, tileSize=tileSize)
 
-                overlay: QPixmap = TileAsset.createShotOverlayPixmap(tile=tile, tileSize=tileSize)
-                painter.drawPixmap(colIndex * tileSize, rowIndex * tileSize, overlay)
+
+    def _drawSunkShips(self, painter: QPainter, tileSize: int) -> None:
+        """
+        Draws only destroyed ships on the enemy board.
+
+        :param painter: An active painter. (Translated to the origin)
+        :param tileSize: Square tile size in pixels.
+        """
+        if self._board is None:
+            return
+
+        for ship in self._board.ships:
+            if not ship.isSunk:
+                continue
+
+            self._drawSingleShip(painter=painter, ship=ship, tileSize=tileSize)
+            for rowIndex, colIndex in ship.coordinates:
+                self._drawShotOverlay(
+                    painter=painter,
+                    rowIndex=rowIndex,
+                    colIndex=colIndex,
+                    tileSize=tileSize,
+                )
+
+
+    def _drawShotOverlay(self, painter: QPainter, rowIndex: int, colIndex: int, tileSize: int) -> None:
+        """
+        Draws a shot marker over a ship segment.
+
+        :param painter: An active painter. (Translated to the origin)
+        :param rowIndex: Target tile row.
+        :param colIndex: Target tile column.
+        :param tileSize: Square tile size in pixels.
+        """
+        if self._board is None:
+            return
+
+        tile = self._board.getTile(rowIndex, colIndex)
+        if tile.state != TileState.SHOT:
+            return
+
+        overlay: QPixmap = TileAsset.createShotOverlayPixmap(tile=tile, tileSize=tileSize)
+        painter.drawPixmap(colIndex * tileSize, rowIndex * tileSize, overlay)
 
 
     def _drawSingleShip(self, painter: QPainter, ship: Ship, tileSize: int) -> None:

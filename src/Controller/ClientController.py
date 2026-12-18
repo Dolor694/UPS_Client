@@ -512,7 +512,7 @@ class ClientController(QObject):
             elif event.resultCode in ("MISS", "M"):
                 tile.type = TileType.EMPTY
                 tile.state = TileState.SHOT
-            elif event.resultCode in ("MINE", "DET"):
+            elif event.resultCode in ("MINE_HIT", "MINE", "DET"):
                 tile.type = TileType.MINE
                 tile.state = TileState.SHOT
             else:
