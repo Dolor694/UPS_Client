@@ -497,10 +497,19 @@ class ClientController(QObject):
             return
         context = self.room.gameContext
         board = context.getLocalBoard() if update.isOwnBoard else context.getOpponentBoard()
+
+        revealedTileTypes: dict[str, TileType] = {
+            "REVEALED_SHIP": TileType.SHIP,
+            "REVEALED_MINE": TileType.MINE,
+            "REVEALED_EMPTY": TileType.EMPTY,
+        }
+        
         for event in update.tileEvents:
             row, column = event.coordinate
             tile = board.getTile(row, column)
-            if event.resultCode in ("MISS", "M"):
+            if event.resultCode in revealedTileTypes:
+                board.applyRadarReveal(event.coordinate, revealedTileTypes[event.resultCode])
+            elif event.resultCode in ("MISS", "M"):
                 tile.type = TileType.EMPTY
                 tile.state = TileState.SHOT
             elif event.resultCode in ("MINE", "DET"):
@@ -509,11 +518,11 @@ class ClientController(QObject):
             else:
                 tile.type = TileType.SHIP
                 tile.state = TileState.SHOT
+                
         for sunk in update.sunkShips:
-            ship = Ship.fromStartEnd(sunk.startCoordinate, sunk.endCoordinate)
-            ship.sink()
-            board.placeShip(ship)
+            board.markShipSunk(sunk.startCoordinate, sunk.endCoordinate)
         self._refreshGameBoards()
+
 
     def applyCooldowns(self, cooldowns: dict[ShotType, int]) -> None:
         """
