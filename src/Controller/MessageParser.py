@@ -297,6 +297,17 @@ class MessageParser:
         """
         return ParsedMessage(messageType=messageType, payload=MessageParser._parseRecoverPayload(payloadText))
 
+    @staticmethod
+    def _handleDemoShipsMessage(messageType: str, payloadText: Optional[str]) -> ParsedMessage:
+        """
+        Handles DEMOSHIPS as a full opponent-board payload.
+        """
+        if not payloadText:
+            raise ValueError("Missing DEMOSHIPS payload")
+
+        board = MessageParser._decodeBoard(payloadText, isOwnBoard=False)
+        return ParsedMessage(messageType=messageType, payload=board)
+
     # The map has to be created after the definition of the handle functions
     _messageHandlerMap: dict[str, Callable[[str, Optional[str]], ParsedMessage]] = {
         "OK": _handleNoPayloadMessage,
@@ -316,6 +327,7 @@ class MessageParser:
         "DISCONNECT": _handleDisconnectMessage,
         "RECOVER": _handleRecoverMessage,
         "GAME": _handleGameMessage,
+        "DEMOSHIPS": _handleDemoShipsMessage,
     }
 
 

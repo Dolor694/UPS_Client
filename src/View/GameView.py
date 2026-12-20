@@ -137,7 +137,12 @@ class GameView(QWidget):
         self._localNameLabel.setText(cleanLocal)
 
 
-    def setBoards(self, ownBoard: GameBoard, enemyBoard: GameBoard) -> None:
+    def setBoards(
+        self,
+        ownBoard: GameBoard,
+        enemyBoard: GameBoard,
+        revealEnemyShips: bool = False,
+    ) -> None:
         """
         Updates the models of the boards.
 
@@ -147,6 +152,7 @@ class GameView(QWidget):
 
         self._ownBoardWidget.setBoard(ownBoard)
         self._enemyBoardWidget.setBoard(enemyBoard)
+        self._enemyBoardWidget.setShowAllShips(revealEnemyShips)
 
 
     def setLocalTurn(self, isLocalTurn: bool) -> None:

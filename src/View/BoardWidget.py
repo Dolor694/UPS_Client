@@ -21,6 +21,7 @@ class BoardWidget(QWidget):
     _boardSize: int
     _axisMargin: int
     _showOwnFleet: bool
+    _showAllShips: bool
     _isInteractive: bool
     _isLocalTurn: bool
     _hoverCoordinate: Optional[tuple[int, int]]
@@ -42,6 +43,7 @@ class BoardWidget(QWidget):
         self._boardSize = boardSize
         self._axisMargin = 32
         self._showOwnFleet = showOwnFleet
+        self._showAllShips = False
         self._isInteractive = isInteractive
         self._isLocalTurn = False
         self._hoverCoordinate = None
@@ -69,6 +71,15 @@ class BoardWidget(QWidget):
         """
         self._board = board
         self._boardSize = self._board.rowCount
+        self.update()
+
+    def setShowAllShips(self, showAllShips: bool) -> None:
+        """
+        Sets whether ships on this board are shown regardless of their sunk state.
+
+        :param showAllShips: True to reveal all ships.
+        """
+        self._showAllShips = showAllShips
         self.update()
 
 
@@ -351,10 +362,13 @@ class BoardWidget(QWidget):
             return
 
         for ship in self._board.ships:
-            if not ship.isSunk:
+            if not ship.isSunk and not self._showAllShips:
                 continue
 
             self._drawSingleShip(painter=painter, ship=ship, tileSize=tileSize)
+            if not ship.isSunk:
+                continue
+
             for rowIndex, colIndex in ship.coordinates:
                 self._drawShotOverlay(
                     painter=painter,

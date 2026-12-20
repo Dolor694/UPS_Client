@@ -3,6 +3,7 @@ from typing import Optional, Callable, cast
 from PySide6.QtCore import QObject, QTimer
 
 from Controller.Cooldown import Cooldown, ShotType
+from Controller.GameBoard import GameBoard
 from Controller.Lobby import Lobby
 from Controller.MessageParser import GamemodeCommand, JoinRoomCommand, MessageParser, NickCommand, RecoverData, RoomData, ShipPlacementCommand, ShotCommand, UpdateData
 from Controller.NetworkClient import NetworkClient
@@ -523,6 +524,20 @@ class ClientController(QObject):
             board.markShipSunk(sunk.startCoordinate, sunk.endCoordinate)
         self._refreshGameBoards()
 
+    def applyDemoShips(self, board: GameBoard) -> None:
+        """
+        Replaces the opponent board with the full board data sent in demo mode.
+
+        :param board: Decoded opponent board received from the server.
+        """
+        if self.room is None or self.room.gameContext is None:
+            return
+
+        context = self.room.gameContext
+        context.setDemo(True)
+        context.setBoard(context.localPlayerIndex ^ 1, board)
+        self._refreshGameBoards()
+
 
     def applyCooldowns(self, cooldowns: dict[ShotType, int]) -> None:
         """
@@ -658,7 +673,11 @@ class ClientController(QObject):
             context.getLocalPlayer().name,
             context.getOpponentPlayer().name,
         )
-        self.gameView.setBoards(context.getLocalBoard(), context.getOpponentBoard())
+        self.gameView.setBoards(
+            context.getLocalBoard(),
+            context.getOpponentBoard(),
+            revealEnemyShips=context.isDemo,
+        )
 
     @staticmethod
     def _storeCooldowns(cooldown: Cooldown, cooldowns: dict[ShotType, int]) -> None:
@@ -744,6 +763,10 @@ class ClientController(QObject):
         if isinstance(payload, UpdateData):
             self.applyUpdate(payload)
 
+    def _onDemoShipsMessage(self, payload: object) -> None:
+        if isinstance(payload, GameBoard):
+            self.applyDemoShips(payload)
+
 
     def _onCooldownsMessage(self, payload: object) -> None:
         if isinstance(payload, dict):
@@ -795,6 +818,7 @@ class ClientController(QObject):
             "START": self._onStartMessage,
             "TURN": self._onTurnMessage,
             "UPDATE": self._onUpdateMessage,
+            "DEMOSHIPS": self._onDemoShipsMessage,
             "COOLDOWNS": self._onCooldownsMessage,
             "GAME": self._onRecoverMessage,
             "RECOVER": self._onRecoverMessage,

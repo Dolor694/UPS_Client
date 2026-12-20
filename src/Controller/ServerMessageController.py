@@ -212,6 +212,7 @@ class ServerMessageController:
             # PLAYING
             (ClientState.PLAYING, "TURN"): _onDispatchKeepState,
             (ClientState.PLAYING, "UPDATE"): _onDispatchKeepState,
+            (ClientState.PLAYING, "DEMOSHIPS"): _onDispatchKeepState,
             (ClientState.PLAYING, "COOLDOWNS"): _onDispatchKeepState,
             (ClientState.PLAYING, "GAME"): _onDispatchKeepState,
             (ClientState.PLAYING, "OVER"): _onOver,
