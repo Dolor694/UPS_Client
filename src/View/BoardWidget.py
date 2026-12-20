@@ -377,6 +377,15 @@ class BoardWidget(QWidget):
                     tileSize=tileSize,
                 )
 
+        if self._showAllShips and self._board.mineCoordinate is not None:
+            mineRow, mineCol = self._board.mineCoordinate
+            mineTile = self._board.getTile(mineRow, mineCol)
+            minePixmap = MineAsset.createPixmap(
+                tileSize=tileSize,
+                isTriggered=mineTile.state == TileState.SHOT,
+            )
+            painter.drawPixmap(mineCol * tileSize, mineRow * tileSize, minePixmap)
+
 
     def _drawShotOverlay(self, painter: QPainter, rowIndex: int, colIndex: int, tileSize: int) -> None:
         """
