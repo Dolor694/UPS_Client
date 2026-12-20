@@ -5,7 +5,7 @@ from PySide6.QtCore import QObject, QTimer
 from Controller.Cooldown import Cooldown, ShotType
 from Controller.GameBoard import GameBoard
 from Controller.Lobby import Lobby
-from Controller.MessageParser import GamemodeCommand, JoinRoomCommand, MessageParser, NickCommand, RecoverData, RoomData, ShipPlacementCommand, ShotCommand, UpdateData
+from Controller.MessageParser import GamemodeCommand, JoinRoomCommand, MessageParser, NickCommand, ReconnectCommand, RecoverData, RoomData, ShipPlacementCommand, ShotCommand, UpdateData
 from Controller.NetworkClient import NetworkClient
 from Controller.Player import Player
 from Controller.Room import Room, RoomPhase
@@ -104,6 +104,7 @@ class ClientController(QObject):
 
         self.network.setServerMessageController(self.serverMessages)
         self.network.setDisconnectHandler(self.handleConnectionLost)
+        self.network.setReconnectAttemptHandler(self._attemptReconnect)
 
         self.pollTimer = QTimer(self)
         self.pollTimer.setInterval(20)
@@ -164,6 +165,17 @@ class ClientController(QObject):
         self.pollTimer.stop()
         self.network.disconnectFromServer(notify=False)
         self.isConnected = False
+
+    def _attemptReconnect(self) -> None:
+        """
+        Opens a new connection and sends the server-issued reconnect token.
+        """
+        token = self.player.token
+        if not token:
+            raise ConnectionError("Reconnect token is not available")
+        self.serverMessages.setState(ClientState.AWAIT_HELLO)
+        command = self.parser.toString(ReconnectCommand(token=token))
+        self.network.reconnectToServer(command)
 
     def _registerScreens(self) -> None:
         """
@@ -291,6 +303,7 @@ class ClientController(QObject):
         """
         Sends QUIT during an active game.
         """
+        self._pendingLeaveRoom = True
         self.network.sendMessage(self.parser.buildSimpleCommand("QUIT"))
 
     def sendPong(self) -> None:
@@ -322,6 +335,7 @@ class ClientController(QObject):
         :param token: Session/reconnect token received from the server.
         """
         self.player.setToken(token)
+        self.network.setReconnectToken(token)
         self.mainWindow.setScreenState(ScreenState.NICKNAME)
 
     def applyNickConfirmed(self) -> None:
@@ -434,6 +448,13 @@ class ClientController(QObject):
                 self.roomView.setErrorMessage("Opponent disconnected.")
             else:
                 self.roomView.setErrorMessage("Opponent reconnected.")
+                if self.room is not None:
+                    self.room.setOpponentReconnected()
+                if (
+                    self.alertView.currentKind() == AlertType.ENEMY_RECONNECTING
+                    and self.mainWindow.currentScreenState() == ScreenState.ALERT
+                ):
+                    self.mainWindow.setScreenState(ScreenState.GAME)
         self.roomView.setPlayers(self.player.name, self.opponentName or None)
 
     def applyReady(self) -> None:
@@ -605,19 +626,41 @@ class ClientController(QObject):
 
     def applyOpponentDisconnect(self, reason: str, timeout: Optional[int]) -> None:
         """
-        Handles opponent disconnect notification and clears match state.
+        Shows the appropriate alert for an opponent disconnect.
 
         :param reason: Disconnect reason ('LEFT', 'TIMEOUT', etc.).
         :param timeout: Optional reconnect timeout in seconds.
         """
+        if reason == "TIMEOUT":
+            if timeout is None or timeout < 0:
+                self.showError("Invalid opponent reconnect timeout.")
+                return
+            if self.room is not None:
+                self.room.setOpponentDisconnected(timeout)
+            self.alertView.setAlert(
+                AlertType.ENEMY_RECONNECTING,
+                f"Your opponent has left. Waiting {timeout}s for reconnection.",
+            )
+            self.mainWindow.setScreenState(ScreenState.ALERT)
+            return
+
         message = (
-            "Opponent left."
+            "Your opponent left the game."
             if reason == "LEFT"
             else f"Opponent disconnected. Reconnect timeout: {timeout}s"
         )
         self.alertView.setAlert(AlertType.ENEMY_DISCONNECTED, message)
         self.resetMatchState()
         self.mainWindow.setScreenState(ScreenState.ALERT)
+
+    def isAwaitingOpponentReconnect(self) -> bool:
+        """
+        Returns whether the active room is waiting for the opponent to reconnect.
+        """
+        return (
+            self.room is not None
+            and self.room.phase == RoomPhase.WAITING_FOR_DISCONNECTED
+        )
 
     def applyPong(self) -> None:
         """
@@ -631,6 +674,8 @@ class ClientController(QObject):
 
         :param message: Error text to display.
         """
+        if self.network.isRecovering:
+            return
         self._pendingCreateRoom = False
         self._pendingJoinRoomId = None
         self._pendingLeaveRoom = False

@@ -186,6 +186,7 @@ class ServerMessageController:
             (ClientState.LOBBY, "OK"): _onLobbyOk,
             (ClientState.LOBBY, "LOBBY"): _onLobbyStatus,
             (ClientState.LOBBY, "OPPONENT"): _onDispatchKeepState,
+            (ClientState.LOBBY, "OVER"): _onIgnoreKeepState,
             # GAME_SETUP
             (ClientState.GAME_SETUP, "OK"): _onRoomActionOk,
             (ClientState.GAME_SETUP, "LOBBY"): _onSetupLobby,
@@ -210,11 +211,13 @@ class ServerMessageController:
             (ClientState.WAITING_FOR_OPPONENT, "DISCONNECT"): _onDisconnect,
             (ClientState.WAITING_FOR_OPPONENT, "ROOMS"): _onDispatchKeepState,
             # PLAYING
+            (ClientState.PLAYING, "OPPONENT"): _onDispatchKeepState,
             (ClientState.PLAYING, "TURN"): _onDispatchKeepState,
             (ClientState.PLAYING, "UPDATE"): _onDispatchKeepState,
             (ClientState.PLAYING, "DEMOSHIPS"): _onDispatchKeepState,
             (ClientState.PLAYING, "COOLDOWNS"): _onDispatchKeepState,
             (ClientState.PLAYING, "GAME"): _onDispatchKeepState,
+            (ClientState.PLAYING, "OK"): _onRoomActionOk,
             (ClientState.PLAYING, "OVER"): _onOver,
             (ClientState.PLAYING, "DISCONNECT"): _onDisconnect,
             (ClientState.PLAYING, "ROOMS"): _onDispatchKeepState,
@@ -223,6 +226,10 @@ class ServerMessageController:
 
 def _onDispatchKeepState(smc: ServerMessageController, rawLine: str) -> ClientState:
     smc.clientController.dispatchMessage(rawLine)
+    return smc.state
+
+
+def _onIgnoreKeepState(smc: ServerMessageController, _rawLine: str) -> ClientState:
     return smc.state
 
 
@@ -290,4 +297,9 @@ def _onOver(smc: ServerMessageController, rawLine: str) -> ClientState:
 
 def _onDisconnect(smc: ServerMessageController, rawLine: str) -> ClientState:
     smc.clientController.dispatchMessage(rawLine)
+    if (
+        smc.state == ClientState.PLAYING
+        and smc.clientController.isAwaitingOpponentReconnect()
+    ):
+        return ClientState.PLAYING
     return ClientState.LOBBY

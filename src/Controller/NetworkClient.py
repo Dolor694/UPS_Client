@@ -1,11 +1,14 @@
 import socket
 from typing import TYPE_CHECKING, Callable, Optional
 
+from Controller.ConnectionRecovery import ConnectionRecovery, RecoveryAction
+
 if TYPE_CHECKING:
     from Controller.ServerMessageController import ServerMessageController
 
 _MessageLineCallback = Callable[[str], None]
 _DisconnectCallback = Callable[[], None]
+_ReconnectAttemptCallback = Callable[[], None]
 
 
 class NetworkClient:
@@ -21,7 +24,12 @@ class NetworkClient:
     _serverMessageController: Optional["ServerMessageController"]
     _messageHandler: Optional[_MessageLineCallback]
     _disconnectHandler: Optional[_DisconnectCallback]
+    _reconnectAttemptHandler: Optional[_ReconnectAttemptCallback]
     _disconnectPending: bool
+    _serverAddress: Optional[str]
+    _serverPort: Optional[int]
+    _reconnectToken: str
+    _recovery: ConnectionRecovery
 
 
     def __init__(
@@ -44,7 +52,12 @@ class NetworkClient:
         self._serverMessageController = serverMessageController
         self._messageHandler = messageHandler
         self._disconnectHandler = disconnectHandler
+        self._reconnectAttemptHandler = None
         self._disconnectPending = False
+        self._serverAddress = None
+        self._serverPort = None
+        self._reconnectToken = ""
+        self._recovery = ConnectionRecovery()
 
 
     def setServerMessageController(self, serverMessageController: ServerMessageController) -> None:
@@ -74,6 +87,27 @@ class NetworkClient:
         self._disconnectHandler = disconnectHandler
 
 
+    def setReconnectAttemptHandler(
+        self,
+        reconnectAttemptHandler: Optional[_ReconnectAttemptCallback],
+    ) -> None:
+        """
+        Sets the callback that reopens the connection and sends RECONNECT.
+
+        :param reconnectAttemptHandler: Callback for an automatic recovery attempt.
+        """
+        self._reconnectAttemptHandler = reconnectAttemptHandler
+
+
+    def setReconnectToken(self, token: str) -> None:
+        """
+        Sets the token used to restore an interrupted game session.
+
+        :param token: Server-issued reconnect token.
+        """
+        self._reconnectToken = token
+
+
     @property
     def isConnected(self) -> bool:
         """
@@ -84,6 +118,14 @@ class NetworkClient:
         return self._isConnected
 
 
+    @property
+    def isRecovering(self) -> bool:
+        """
+        Checks whether an automatic reconnection is in progress.
+        """
+        return self._recovery.isRecovering
+
+
     def connectToServer(self, hostAddress: str, portNumber: int) -> None:
         """
         Connects to the server over TCP and sets non-blocking mode.
@@ -92,17 +134,35 @@ class NetworkClient:
         :param portNumber: Server TCP port number.
         :returns: None.
         """
+        self.disconnectFromServer(notify=False)
+        self._serverAddress = hostAddress
+        self._serverPort = portNumber
+        self._reconnectToken = ""
+        self._openConnection(hostAddress, portNumber)
+        self._recovery.reset()
+
+
+    def reconnectToServer(self, messageLine: str) -> None:
+        """
+        Opens a fresh socket to the remembered server and sends a reconnect command.
+
+        :param messageLine: Encoded RECONNECT command.
+        """
+        if self._serverAddress is None or self._serverPort is None:
+            raise ConnectionError("Server address is not available for reconnection")
+
+        self._closeSocket()
+        self._openConnection(self._serverAddress, self._serverPort)
+        self.sendMessage(messageLine)
+
+
+    def _openConnection(self, hostAddress: str, portNumber: int) -> None:
         if not hostAddress:
             raise ValueError("Host address cannot be empty")
 
         if portNumber <= 0 or portNumber > 65535:
             raise ValueError("Port number must be between 1 and 65535")
 
-        # Disconnect from the server before new connection
-        if self._isConnected:
-            self.disconnectFromServer(notify=False)
-
-        # Create the socket
         clientSocket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         clientSocket.settimeout(0.2)
 
@@ -130,6 +190,15 @@ class NetworkClient:
         :param preserveReceiveBuffer: Whether complete lines already read should still be processed.
         """
         wasConnected = self._isConnected
+        self._closeSocket(preserveReceiveBuffer=preserveReceiveBuffer)
+        self._disconnectPending = False
+        self._recovery.reset()
+
+        if notify and wasConnected and self._disconnectHandler is not None:
+            self._disconnectHandler()
+
+
+    def _closeSocket(self, preserveReceiveBuffer: bool = False) -> None:
         self._isConnected = False
         if not preserveReceiveBuffer:
             self._receiveBuffer = ""
@@ -140,11 +209,7 @@ class NetworkClient:
                 self._socket.close()
             except OSError:
                 pass
-
             self._socket = None
-
-        if notify and wasConnected and self._disconnectHandler is not None:
-            self._disconnectHandler()
 
 
     def sendMessage(self, messageLine: str) -> None:
@@ -171,25 +236,23 @@ class NetworkClient:
 
         :returns: List of accepted messages without trailing newline characters.
         """
-        if not self._isConnected or self._socket is None:
-            return []
+        messages: list[str] = []
+        if self._isConnected and self._socket is not None:
+            self._readAvailableBytes()
+            messages = self._extractLines()
 
-        self._readAvailableBytes()
-
-        messages = self._extractLines()
-
-        # Dispatch each message waiting in the buffer to ServerMessageController
         for singleMessage in messages:
             print(singleMessage)
             self._dispatchLine(singleMessage)
 
-        # Flush the buffer to send any responses produced during message handling
-        self._flushSendBuffer()
+        if self._isConnected:
+            self._flushSendBuffer()
 
         if self._disconnectPending:
             self._disconnectPending = False
-            if self._disconnectHandler is not None:
-                self._disconnectHandler()
+            self._handleUnexpectedDisconnect()
+
+        self._processRecoveryAction()
 
         return messages
 
@@ -200,9 +263,16 @@ class NetworkClient:
 
         :param messageLine: Newline-stripped protocol line.
         """
+        self._recovery.messageReceived()
+        messageType = messageLine.partition("|")[0].upper()
         if self._serverMessageController is not None:
             self._serverMessageController.processMessage(messageLine)
-            
+
+        if messageType == "PONG":
+            self._recovery.pongReceived()
+        elif messageType == "RECOVER":
+            self._recovery.recoverySucceeded()
+
         if self._messageHandler is not None:
             self._messageHandler(messageLine)
 
@@ -220,12 +290,12 @@ class NetworkClient:
             except BlockingIOError:
                 return
             except OSError:
-                self.disconnectFromServer(notify=False, preserveReceiveBuffer=True)
+                self._closeSocket(preserveReceiveBuffer=True)
                 self._disconnectPending = True
                 return
 
             if not chunk:
-                self.disconnectFromServer(notify=False, preserveReceiveBuffer=True)
+                self._closeSocket(preserveReceiveBuffer=True)
                 self._disconnectPending = True
                 return
 
@@ -273,7 +343,8 @@ class NetworkClient:
             except BlockingIOError:
                 break
             except OSError:
-                self.disconnectFromServer()
+                self._closeSocket()
+                self._handleUnexpectedDisconnect()
                 return
 
             if sentNow <= 0:
@@ -282,3 +353,35 @@ class NetworkClient:
             sentTotal += sentNow
 
         self._sendBuffer = rawBytes[sentTotal:].decode("utf-8", errors="replace")
+
+
+    def _handleUnexpectedDisconnect(self) -> None:
+        if self._recovery.isRecovering:
+            return
+        if self._reconnectToken and self._reconnectAttemptHandler is not None:
+            self._recovery.connectionLost()
+            return
+        if self._disconnectHandler is not None:
+            self._disconnectHandler()
+
+
+    def _processRecoveryAction(self) -> None:
+        action = self._recovery.poll(
+            isConnected=self._isConnected,
+            hasReconnectToken=bool(self._reconnectToken),
+        )
+        if action == RecoveryAction.SEND_PING:
+            if self._isConnected:
+                self.sendMessage("PING")
+        elif action == RecoveryAction.RECONNECT:
+            if self._reconnectAttemptHandler is None:
+                return
+            try:
+                self._reconnectAttemptHandler()
+            except OSError:
+                self._closeSocket()
+        elif action == RecoveryAction.CLOSE_CONNECTION:
+            self._closeSocket()
+            self._recovery.reset()
+            if self._disconnectHandler is not None:
+                self._disconnectHandler()

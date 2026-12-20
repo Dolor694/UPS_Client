@@ -11,6 +11,7 @@ from View.Assets.ColorPalette import ColorConvertor, ColorPalette
 class AlertType(Enum):
     DISCONNECTED = "disconnected"
     ENEMY_DISCONNECTED = "enemy_disconnected"
+    ENEMY_RECONNECTING = "enemy_reconnecting"
     VICTORY = "victory"
     DEFEAT = "defeat"
 
@@ -94,6 +95,7 @@ class AlertView(QWidget):
         """
         self._kind = kind
 
+        buttonText: Optional[str]
         if kind == AlertType.VICTORY:
             titleText = "VICTORY"
             defaultMessage = "All enemy ships have been destroyed."
@@ -109,6 +111,11 @@ class AlertView(QWidget):
             defaultMessage = "Your opponent has lost connection or left the match."
             buttonText = "Back to Lobby"
             accentColor = ColorPalette.shipHit
+        elif kind == AlertType.ENEMY_RECONNECTING:
+            titleText = "OPPONENT LEFT"
+            defaultMessage = "Your opponent has left. Waiting for reconnection."
+            buttonText = None
+            accentColor = ColorPalette.shipHit
         else:
             titleText = "CONNECTION LOST"
             defaultMessage = "Connection to the server was interrupted."
@@ -117,7 +124,9 @@ class AlertView(QWidget):
 
         self._titleLabel.setText(titleText)
         self._messageLabel.setText(customMessage if customMessage is not None else defaultMessage)
-        self._actionButton.setText(buttonText)
+        self._actionButton.setVisible(buttonText is not None)
+        if buttonText is not None:
+            self._actionButton.setText(buttonText)
         self._applyAccentStyle(accentColor)
 
 
