@@ -452,6 +452,7 @@ class ClientController(QObject):
 
         :param starts: True if the local player has the first turn.
         """
+        self.gameView.resetCooldowns()
         if self.room is None:
             self.room = Room(roomId=1, ownerName=self.player.name)
         opponent = Player(name=self.opponentName or "OPPONENT")
@@ -590,6 +591,12 @@ class ClientController(QObject):
 
         :param outcome: Outcome string such as 'WIN' or 'LOSE'.
         """
+        if self.room is not None:
+            self.room.resetRoom()
+        self._localReady = False
+        self._opponentReady = False
+        self.placementView.resetPlacement()
+        self.gameView.resetCooldowns()
         if outcome == "WIN":
             self.alertView.setAlert(AlertType.VICTORY)
         else:
@@ -692,13 +699,18 @@ class ClientController(QObject):
 
     def _onAlertAction(self, _action: str) -> None:
         """
-        Returns to nickname or lobby based on the displayed alert.
+        Returns to the room after a game result, or to the lobby after other alerts.
 
         :param _action: Action identifier emitted by AlertView.
         """
         if self.alertView.currentKind() == AlertType.DISCONNECTED:
             self.serverMessages.setState(ClientState.AWAIT_HELLO)
             self.mainWindow.setScreenState(ScreenState.NICKNAME)
+            return
+
+        if self.alertView.currentKind() in (AlertType.VICTORY, AlertType.DEFEAT):
+            self.serverMessages.setState(ClientState.GAME_SETUP)
+            self.mainWindow.setScreenState(ScreenState.ROOM)
             return
 
         self.resetMatchState()

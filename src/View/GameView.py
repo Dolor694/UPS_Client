@@ -198,6 +198,14 @@ class GameView(QWidget):
         for weaponId, turns in cooldownsByWeaponId.items():
             self.setWeaponCooldown(weaponId=weaponId, remainingTurns=turns)
 
+    def resetCooldowns(self) -> None:
+        """
+        Resets every weapon cooldown and makes all weapons selectable.
+        """
+        for weaponId in self._weaponSlots:
+            self.setWeaponCooldown(weaponId=weaponId, remainingTurns=0)
+        self._selectFirstAvailableWeapon()
+
 
     def setTurnStatus(self, message: str) -> None:
         """Sets the central turn/status label."""

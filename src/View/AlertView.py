@@ -96,13 +96,13 @@ class AlertView(QWidget):
 
         if kind == AlertType.VICTORY:
             titleText = "VICTORY"
-            defaultMessage = "All enemy ships have been destroyed. Mission complete."
-            buttonText = "Back to Lobby"
+            defaultMessage = "All enemy ships have been destroyed."
+            buttonText = "Back to Room"
             accentColor = ColorPalette.shipPrimary
         elif kind == AlertType.DEFEAT:
             titleText = "DEFEAT"
             defaultMessage = "Your fleet has been destroyed."
-            buttonText = "Back to Lobby"
+            buttonText = "Back to Room"
             accentColor = ColorPalette.shipHit
         elif kind == AlertType.ENEMY_DISCONNECTED:
             titleText = "ENEMY DISCONNECTED"
