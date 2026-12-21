@@ -22,14 +22,27 @@ class ConnectionRecovery:
     _timedOut: bool
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        """
+        Creates the class handeling the recovery after the connection has been lost.
+
+        :param clock: The clock for the timing of disconnection and pinging.
+        """
         self._clock = clock
         self.reset()
 
     @property
     def isRecovering(self) -> bool:
+        """
+        Checks if the client is trying to recover the game.
+
+        :returns: True if the recovering is in process, False otherwise.
+        """
         return self._recoveryStartedAt is not None
 
     def reset(self) -> None:
+        """
+        Resets the timers and properties for the reconnection.
+        """
         self._lastMessageAt = self._clock()
         self._pingSentAt = None
         self._recoveryStartedAt = None
@@ -37,25 +50,45 @@ class ConnectionRecovery:
         self._timedOut = False
 
     def messageReceived(self) -> None:
+        """
+        Update the clock with the last message time.
+        """
         self._lastMessageAt = self._clock()
 
     def pongReceived(self) -> None:
+        """
+        Updates the clock and pong state after pinging the server.
+        """
         self.messageReceived()
         if not self.isRecovering:
             self._pingSentAt = None
 
     def recoverySucceeded(self) -> None:
+        """
+        Reset the state if the recovery succeeded.
+        """
         self.reset()
 
     def connectionLost(self) -> None:
+        """
+        Updates the recovery start timer after the connectio has been lost.
+        """
         if not self.isRecovering:
             self._startRecovery(self._clock())
 
-    def poll(self, isConnected: bool, hasReconnectToken: bool) -> Optional[RecoveryAction]:
+    def handleRecovery(self, isConnected: bool, hasReconnectToken: bool) -> Optional[RecoveryAction]:
+        """
+        Handles the recovery process.
+
+        :param isConnected: Flag indicating if a player is connected.
+        :param hasReconnectToken: Flag indicating if the player has the reconnect token.
+        :returns: The action that was taken for the reconnection.
+        """
         now = self._clock()
         if self._timedOut:
             return None
 
+        # Try to send the recovery message or close the connection.
         recoveryStartedAt = self._recoveryStartedAt
         if recoveryStartedAt is not None:
             if now - recoveryStartedAt >= self.RECOVERY_TIMEOUT_SECONDS:
@@ -72,12 +105,14 @@ class ConnectionRecovery:
         if not isConnected:
             return None
 
+        # Send ping after PING_AFTER_SECONDS of no messages.
         if self._pingSentAt is None:
             if now - self._lastMessageAt >= self.PING_AFTER_SECONDS:
                 self._pingSentAt = now
                 return RecoveryAction.SEND_PING
             return None
 
+        # Start the recovery if there was no response to the ping message.
         if now - self._pingSentAt >= self.RECONNECT_EVERY_SECONDS:
             self._startRecovery(now)
             if hasReconnectToken:
@@ -86,5 +121,10 @@ class ConnectionRecovery:
         return None
 
     def _startRecovery(self, now: float) -> None:
+        """
+        Starts the recovery process.
+
+        :param now: The time the recovery should start.
+        """
         self._recoveryStartedAt = now
         self._lastReconnectAttemptAt = None

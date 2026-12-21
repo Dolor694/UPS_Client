@@ -29,8 +29,10 @@ def main() -> int:
 
     window.resize(1100, 720)
     window.show()
-    configPath: Path = Path(sys.executable).parent / "client_config.conf"
-    controller.connectAndHello(configPath)
+    #configPath: Path = Path(sys.executable).parent / "client_config.conf"
+    homeConfigPath: Path = Path("client_config.conf")
+
+    controller.connectAndHello(homeConfigPath)
     return app.exec()
 
 

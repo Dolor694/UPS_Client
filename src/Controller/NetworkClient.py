@@ -368,7 +368,7 @@ class NetworkClient:
 
 
     def _processRecoveryAction(self) -> None:
-        action = self._recovery.poll(
+        action = self._recovery.handleRecovery(
             isConnected=self._isConnected,
             hasReconnectToken=bool(self._reconnectToken),
         )
