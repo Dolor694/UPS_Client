@@ -31,6 +31,7 @@ class ServerMessageController:
     _state: ClientState
     _handlers: dict[_StateMessageKey, _TransitionHandler]
     _receiveBuffer: str
+    _badFormatMessageCount: int
 
     def __init__(self, clientController: "ClientController") -> None:
         """
@@ -41,6 +42,7 @@ class ServerMessageController:
         self.clientController = clientController
         self._state = ClientState.AWAIT_HELLO
         self._receiveBuffer = ""
+        self._badFormatMessageCount = 0
         self._handlers = {}
         self._registerHandlers()
 
@@ -102,7 +104,19 @@ class ServerMessageController:
 
         :param rawLine: Single newline-stripped protocol message from server.
         """
-        parsed = self.clientController.parser.parseMessage(rawLine)
+        try:
+            parsed = self.clientController.parser.parseMessage(rawLine)
+        except ValueError as error:
+            self._badFormatMessageCount += 1
+            self.clientController.showError(
+                f"Invalid server message ({self._badFormatMessageCount}/3): {error}"
+            )
+            
+            if self._badFormatMessageCount >= 3:
+                self._state = ClientState.DISCONNECTED
+                self.clientController.network.disconnectFromServer()
+            return
+
         msgType = parsed.messageType.upper()
 
         # Global rules across all states: PING, PONG, and ERROR
