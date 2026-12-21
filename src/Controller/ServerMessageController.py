@@ -237,6 +237,7 @@ class ServerMessageController:
             (ClientState.PLAYING, "ROOMS"): _onDispatchKeepState,
         }
 
+"""The registered handlers for the messages in different states"""
 
 def _onDispatchKeepState(smc: ServerMessageController, rawLine: str) -> ClientState:
     smc.clientController.dispatchMessage(rawLine)

@@ -155,7 +155,7 @@ class ClientController(QObject):
 
     def processMessage(self, rawLine: str) -> None:
         """
-        Processes a single message received from the server via ServerMessageController.
+        Processes a single message received from the server from ServerMessageController.
 
         :param rawLine: The line received from the server.
         """
@@ -163,7 +163,7 @@ class ClientController(QObject):
 
     def closeConnection(self) -> None:
         """
-        Closes the connection to the server and stops polling.
+        Closes the connection to the server and stops reading the data.
         """
         self.pollTimer.stop()
         self.network.disconnectFromServer(notify=False)
@@ -171,7 +171,7 @@ class ClientController(QObject):
 
     def _attemptReconnect(self) -> None:
         """
-        Opens a new connection and sends the server-issued reconnect token.
+        Opens a new connection and sends the reconnect token.
         """
         token = self.player.token
         if not token:
@@ -194,7 +194,7 @@ class ClientController(QObject):
 
     def _connectUiSignals(self) -> None:
         """
-        Connects the signals from the UI components to the handling functions.
+        Connects the signals from the UI to the handlers.
         """
         self.nicknameView.nicknameSubmitted.connect(self._submitNickname)
         self.lobbyView.refreshRoomsRequested.connect(self.requestRoomList)
@@ -207,11 +207,13 @@ class ClientController(QObject):
         self.gameView.resignRequested.connect(self._quitGame)
         self.alertView.actionRequested.connect(self._onAlertAction)
 
-    # --- Outgoing user actions (UI -> Server) ---
+
+
+    """ The user actions """
 
     def _submitNickname(self, nickname: str) -> None:
         """
-        Sends the nickname to the server; UI transitions happen only after server confirmation.
+        Sends the nickname to the server.
 
         :param nickname: The nickname to submit.
         """
@@ -220,7 +222,7 @@ class ClientController(QObject):
 
     def requestRoomList(self) -> None:
         """
-        Requests the current list of rooms from the server.
+        Requests the current list of rooms.
         """
         self.network.sendMessage(self.parser.buildSimpleCommand("ROOMLIST"))
 
@@ -235,9 +237,9 @@ class ClientController(QObject):
 
     def _joinRoom(self, roomId: int) -> None:
         """
-        Requests joining an existing room without switching screens before server approval.
+        Requests joining an existing room.
 
-        :param roomId: Target room identifier.
+        :param roomId: Target room id.
         """
         self._pendingJoinRoomId = roomId
         self._pendingCreateRoom = False
@@ -246,40 +248,37 @@ class ClientController(QObject):
 
     def _leaveRoom(self) -> None:
         """
-        Sends QUIT to leave the current room.
+        Sends the quit message to leave the current room.
         """
         self._pendingLeaveRoom = True
         self.network.sendMessage(self.parser.buildSimpleCommand("QUIT"))
 
     def _startGame(self) -> None:
         """
-        Sends the selected game mode to start game setup on the server.
+        Sends the selected game mode to the server.
         """
         self.network.sendMessage(
-            self.parser.toString(
-                GamemodeCommand(isDemo=self.roomView.isDemoMode())
-            )
+            self.parser.toString(GamemodeCommand(isDemo=self.roomView.isDemoMode()))
         )
 
     def _submitFleet(self, ships: list[Ship], mineCoordinate: tuple[int, int] | None) -> None:
         """
-        Validates mine placement and sends the fleet configuration to the server.
+        Validates mine placement and sends the fleet to the server.
 
         :param ships: Placed ships list.
-        :param mineCoordinate: Optional mine coordinate tuple.
+        :param mineCoordinate: The mine coordinate.
         """
         if mineCoordinate is None:
             self.placementView.setStatusMessage("Place the mine before sending the fleet.")
             return
+        
         self.network.sendMessage(
-            self.parser.toString(
-                ShipPlacementCommand(ships=tuple(ships), mineCoordinate=mineCoordinate)
-            )
+            self.parser.toString(ShipPlacementCommand(ships=tuple(ships), mineCoordinate=mineCoordinate))
         )
 
     def _submitAttack(self, rowIndex: int, columnIndex: int, weaponId: str) -> None:
         """
-        Sends a shot command for the selected tile and weapon to the server.
+        Sends a shot command for a tile and a shot to the server.
 
         :param rowIndex: Target board row index.
         :param columnIndex: Target board column index.
@@ -292,14 +291,15 @@ class ClientController(QObject):
             "line": ShotType.LINE_HORIZ,
             "column": ShotType.LINE_VERT,
         }
+
         shotType = weaponMap.get(weaponId)
+
         if shotType is None:
             self.gameView.setErrorMessage("Unknown weapon.")
             return
+        
         self.network.sendMessage(
-            self.parser.toString(
-                ShotCommand(shotType=shotType, coordinate=(rowIndex, columnIndex))
-            )
+            self.parser.toString(ShotCommand(shotType=shotType, coordinate=(rowIndex, columnIndex)))
         )
 
     def _quitGame(self) -> None:
@@ -311,35 +311,42 @@ class ClientController(QObject):
 
     def sendPong(self) -> None:
         """
-        Sends a PONG keepalive response to the server.
+        Sends a PONG to the server.
         """
         self.network.sendMessage(self.parser.buildSimpleCommand("PONG"))
 
-    # --- Dispatch via MessageParser directly into typed apply_* methods ---
+
+
+    """ Dispatches the message"""
 
     def dispatchMessage(self, rawLine: str) -> None:
         """
-        Parses a raw protocol line with MessageParser and dispatches it via handler map.
+        Parses a raw protocol line with MessageParser and dispatches it.
 
-        :param rawLine: Raw message line received from the server.
+        :param rawLine: Raw message line from the server.
         """
         parsed = self.parser.parseMessage(rawLine)
         msgType = parsed.messageType.upper()
         handler = self._dispatchMap.get(msgType)
+
+        # Fallback
         if handler is not None:
             handler(parsed.payload)
 
-    # --- Server-approved state & UI callbacks (typed parameters only) ---
+
+
+    """ Handles the server responses to the messages (moves the UI) """
 
     def applyWelcome(self, token: str) -> None:
         """
-        Applies WELCOME from the server and prepares nickname entry.
+        Applies the welcome message and prepares nickname.
 
-        :param token: Session/reconnect token received from the server.
+        :param token: The token received from the server.
         """
         self.player.setToken(token)
         self.network.setReconnectToken(token)
         self.mainWindow.setScreenState(ScreenState.NICKNAME)
+
 
     def applyNickConfirmed(self) -> None:
         """
@@ -353,21 +360,26 @@ class ClientController(QObject):
 
     def applyRoomActionConfirmed(self, isShipPlacement: bool) -> None:
         """
-        Applies server confirmation for room creation, joining, or ship placement.
+        Applies server confirmation for room creation, join, or ship placement.
 
-        :param isShipPlacement: True when confirming ship placement in SHIP_PLACEMENT state.
+        :param isShipPlacement: True when confirming ship placement.
         """
+
+        # Handle the ship placement
         if isShipPlacement:
             self._localReady = True
             self.placementView.setFleetSubmitted(True)
             self.placementView.setStatusMessage("Fleet accepted. Waiting for the opponent...")
             return
 
+        # Create the room we sent the create message
         if self._pendingCreateRoom:
             self._pendingCreateRoom = False
             self.roomView.setPlayers(self.player.name, None)
             self.roomView.setOwnerState(True)
             self.mainWindow.setScreenState(ScreenState.ROOM)
+
+        # Join the room if we sent the join message
         elif self._pendingJoinRoomId is not None:
             joinedId = self._pendingJoinRoomId
             self._pendingJoinRoomId = None
@@ -380,17 +392,20 @@ class ClientController(QObject):
             self.roomView.setOwnerState(False)
             self.mainWindow.setScreenState(ScreenState.ROOM)
 
+
     def isRoomCreationPending(self) -> bool:
         """
-        Returns whether the client is awaiting confirmation of a room creation request.
+        Returns is the client is awaiting confirmation of a room creation request.
         """
         return self._pendingCreateRoom
 
+
     def isRoomLeavePending(self) -> bool:
         """
-        Returns whether the client is awaiting confirmation of a room leave request.
+        Returns if the client is awaiting confirmation of a room leave request.
         """
         return self._pendingLeaveRoom
+
 
     def applyRoomLeaveConfirmed(self) -> None:
         """
@@ -399,15 +414,17 @@ class ClientController(QObject):
         self.resetMatchState()
         self.mainWindow.setScreenState(ScreenState.LOBBY)
 
+
     def applyLobbyStatus(self, status: str, fromState: str) -> None:
         """
-        Applies a LOBBY message from the server according to current client state.
+        Applies a LOBBY message from the server based on the current state. (Changes the screen)
 
         :param status: Status string from the LOBBY message.
         :param fromState: ClientState name prior to/during handling.
         """
         self._pendingCreateRoom = False
         self._pendingJoinRoomId = None
+
         if fromState == "LOBBY":
             self.mainWindow.setScreenState(ScreenState.ROOM)
             self.roomView.setErrorMessage("Waiting for room setup...")
@@ -419,21 +436,18 @@ class ClientController(QObject):
 
     def applyRoomsList(self, rooms: list[RoomData]) -> None:
         """
-        Updates the cached lobby rooms and refreshes LobbyView.
+        Updates the lobby rooms and refreshes LobbyView.
 
-        :param rooms: List of rooms received from the server.
+        :param rooms: The list of rooms from the server.
         """
         self.lobby.resetAndFill(
             [
-                Room(
-                    roomId=room.roomIdentifier,
-                    ownerName=room.ownerName,
-                    playerCount=room.playerCount,
-                )
+                Room(roomId=room.roomIdentifier, ownerName=room.ownerName, playerCount=room.playerCount)
                 for room in rooms
             ]
         )
         self.lobbyView.setRooms(rooms)
+
 
     def applyOpponentUpdate(self, eventKind: str, nickname: Optional[str]) -> None:
         """
@@ -442,11 +456,15 @@ class ClientController(QObject):
         :param eventKind: Opponent event kind ('JOINED', 'ONLINE', 'OFFLINE').
         :param nickname: Optional opponent nickname.
         """
+
+        # A little ugly if block, might need some cleaning up later
         if eventKind == "JOINED" and nickname:
             self.opponentName = nickname
             self.opponentStatus = "READY"
+
         elif eventKind in ("ONLINE", "OFFLINE"):
             self.opponentStatus = eventKind
+
             if eventKind == "OFFLINE":
                 self.roomView.setErrorMessage("Opponent disconnected.")
             else:
@@ -458,7 +476,9 @@ class ClientController(QObject):
                     and self.mainWindow.currentScreenState() == ScreenState.ALERT
                 ):
                     self.mainWindow.setScreenState(ScreenState.GAME)
+
         self.roomView.setPlayers(self.player.name, self.opponentName or None)
+
 
     def applyReady(self) -> None:
         """
@@ -467,41 +487,43 @@ class ClientController(QObject):
         self._opponentReady = True
         self.roomView.setStartEnabled(True)
         self.placementView.setStatusMessage("Opponent fleet is ready.")
+
         if self.room is not None:
             self.room.setPhase(RoomPhase.SETUP)
 
+
     def applyGameStart(self, starts: bool) -> None:
         """
-        Initializes the match and switches to GameView when server sends START.
+        Starts the match and switches to GameView.
 
         :param starts: True if the local player has the first turn.
         """
+
         self.gameView.resetCooldowns()
+
         if self.room is None:
             self.room = Room(roomId=1, ownerName=self.player.name)
+
         opponent = Player(name=self.opponentName or "OPPONENT")
         localIndex = 0 if starts else 1
         first = self.player if localIndex == 0 else opponent
         second = opponent if localIndex == 0 else self.player
-        context = self.room.initializeGame(
-            firstPlayer=first,
-            secondPlayer=second,
-            localPlayerIndex=localIndex,
-        )
+        context = self.room.initializeGame(firstPlayer=first, secondPlayer=second, localPlayerIndex=localIndex)
         context.placeFleet(
             playerIndex=context.localPlayerIndex,
             ships=self.placementView.getPlacedShips(),
-            mineCoordinate=self.placementView.getMineCoordinate(),
-        )
+            mineCoordinate=self.placementView.getMineCoordinate())
+        
         self._refreshGameBoards()
         self.gameView.setLocalTurn(starts)
         self.mainWindow.setScreenState(ScreenState.GAME)
 
+
     def applyTurn(self, isYourTurn: bool) -> None:
         """
-        Updates whose turn it is in the session model and GameView.
+        Updates whose turn it is.
 
-        :param isYourTurn: True when it is the local player's turn.
+        :param isYourTurn: True when it is the local players turn.
         """
         if self.room is not None and self.room.gameContext is not None:
             context = self.room.gameContext
@@ -510,17 +532,20 @@ class ClientController(QObject):
                 if isYourTurn
                 else context.localPlayerIndex ^ 1
             )
+
         self.mainWindow.setScreenState(ScreenState.GAME)
         self.gameView.setLocalTurn(isYourTurn)
 
+
     def applyUpdate(self, update: UpdateData) -> None:
         """
-        Applies shot/mine/radar tile events and sunk ships to the appropriate board.
+        Applies shot events and sunk ships to the board.
 
         :param update: Parsed server update payload.
         """
         if self.room is None or self.room.gameContext is None:
             return
+        
         context = self.room.gameContext
         board = context.getLocalBoard() if update.isOwnBoard else context.getOpponentBoard()
 
@@ -533,6 +558,7 @@ class ClientController(QObject):
         for event in update.tileEvents:
             row, column = event.coordinate
             tile = board.getTile(row, column)
+
             if event.resultCode in revealedTileTypes:
                 board.applyRadarReveal(event.coordinate, revealedTileTypes[event.resultCode])
             elif event.resultCode in ("MISS", "M"):
@@ -549,12 +575,14 @@ class ClientController(QObject):
             board.markShipSunk(sunk.startCoordinate, sunk.endCoordinate)
         self._refreshGameBoards()
 
+
     def applyDemoShips(self, board: GameBoard) -> None:
         """
-        Replaces the opponent board with the full board data sent in demo mode.
+        Replaces the opponent board with all data sent in demo.
 
         :param board: Decoded opponent board received from the server.
         """
+
         if self.room is None or self.room.gameContext is None:
             return
 
@@ -566,7 +594,7 @@ class ClientController(QObject):
 
     def applyCooldowns(self, cooldowns: dict[ShotType, int]) -> None:
         """
-        Updates weapon cooldowns in UI and session state.
+        Updates weapon cooldowns in UI state.
 
         :param cooldowns: Mapping of ShotType to remaining turns.
         """
@@ -577,9 +605,11 @@ class ClientController(QObject):
             ShotType.LINE_HORIZ: "line",
             ShotType.LINE_VERT: "column",
         }
+
         self.gameView.setAllCooldowns(
             {ids[shotType]: remaining for shotType, remaining in cooldowns.items() if shotType in ids}
         )
+
         if self.room is not None and self.room.gameContext is not None:
             self._storeCooldowns(self.room.gameContext.getLocalCooldowns(), cooldowns)
 
@@ -587,7 +617,7 @@ class ClientController(QObject):
         """
         Restores boards, turn state, and cooldowns from a RECOVER or GAME payload.
 
-        :param data: Parsed recovery/game snapshot data.
+        :param data: Parsed recovery data.
         """
         if self.room is None:
             opponent = Player(name=self.opponentName or "OPPONENT")
@@ -597,7 +627,9 @@ class ClientController(QObject):
                 secondPlayer=opponent,
                 localPlayerIndex=0,
             )
+
         context = self.room.gameContext
+
         if context is not None:
             context.setBoard(context.localPlayerIndex, data.ownBoard)
             context.setBoard(context.localPlayerIndex ^ 1, data.opponentBoard)
@@ -605,6 +637,7 @@ class ClientController(QObject):
             self._storeCooldowns(context.getLocalCooldowns(), data.ownCooldowns)
             self._storeCooldowns(context.getCooldowns(context.localPlayerIndex ^ 1), data.opponentCooldowns)
             self.applyCooldowns(data.ownCooldowns)
+
         self._refreshGameBoards()
         self.gameView.setLocalTurn(data.isYourTurn)
         self.mainWindow.setScreenState(ScreenState.GAME)
@@ -613,37 +646,45 @@ class ClientController(QObject):
         """
         Displays the game outcome on AlertView.
 
-        :param outcome: Outcome string such as 'WIN' or 'LOSE'.
+        :param outcome: Outcome string 'WIN' or 'LOSE'.
         """
         if self.room is not None:
             self.room.resetRoom()
+
         self._localReady = False
         self._opponentReady = False
         self.placementView.resetPlacement()
         self.gameView.resetCooldowns()
+
         if outcome == "WIN":
             self.alertView.setAlert(AlertType.VICTORY)
         else:
             self.alertView.setAlert(AlertType.DEFEAT)
+
         self.mainWindow.setScreenState(ScreenState.ALERT)
+
 
     def applyOpponentDisconnect(self, reason: str, timeout: Optional[int]) -> None:
         """
-        Shows the appropriate alert for an opponent disconnect.
+        Shows the alert for an opponent disconnection.
 
-        :param reason: Disconnect reason ('LEFT', 'TIMEOUT', etc.).
-        :param timeout: Optional reconnect timeout in seconds.
+        :param reason: Disconnect reason 'LEFT' or 'TIMEOUT'.
+        :param timeout: Optional reconnect timeout to show.
         """
+
         if reason == "TIMEOUT":
+
             if timeout is None or timeout < 0:
                 self.showError("Invalid opponent reconnect timeout.")
                 return
+            
             if self.room is not None:
                 self.room.setOpponentDisconnected(timeout)
             self.alertView.setAlert(
                 AlertType.ENEMY_RECONNECTING,
                 f"Your opponent has left. Waiting {timeout}s for reconnection.",
             )
+
             self.mainWindow.setScreenState(ScreenState.ALERT)
             return
 
@@ -652,24 +693,19 @@ class ClientController(QObject):
             if reason == "LEFT"
             else f"Opponent disconnected. Reconnect timeout: {timeout}s"
         )
+
         self.alertView.setAlert(AlertType.ENEMY_DISCONNECTED, message)
         self.resetMatchState()
         self.mainWindow.setScreenState(ScreenState.ALERT)
 
     def isAwaitingOpponentReconnect(self) -> bool:
         """
-        Returns whether the active room is waiting for the opponent to reconnect.
+        Returns if the active room is waiting for the opponent to reconnect.
         """
         return (
             self.room is not None
             and self.room.phase == RoomPhase.WAITING_FOR_DISCONNECTED
         )
-
-    def applyPong(self) -> None:
-        """
-        Handles keepalive PONG response from the server.
-        """
-        return
 
     def showError(self, message: str) -> None:
         """
@@ -677,12 +713,16 @@ class ClientController(QObject):
 
         :param message: Error text to display.
         """
+
         if self.network.isRecovering:
             return
+        
         self._pendingCreateRoom = False
         self._pendingJoinRoomId = None
         self._pendingLeaveRoom = False
         current = self.mainWindow.currentScreenState()
+
+        # Pick the view for the message
         if current == ScreenState.NICKNAME:
             self.nicknameView.setErrorMessage(message)
         elif current == ScreenState.LOBBY:
@@ -697,18 +737,20 @@ class ClientController(QObject):
         elif current == ScreenState.ALERT:
             self.alertView.setAlert(self.alertView.currentKind(), message)
 
+
     def handleConnectionLost(self) -> None:
         """
-        Shows a connection alert after the network detects an unexpected close.
+        Shows a connection alert after unexpected close.
         """
         self.pollTimer.stop()
         self.isConnected = False
         self.alertView.setAlert(AlertType.DISCONNECTED)
         self.mainWindow.setScreenState(ScreenState.ALERT)
 
+
     def resetMatchState(self) -> None:
         """
-        Resets room and readiness flags after match end or disconnect.
+        Resets room and flags after match end or disconnect.
         """
         self.room = None
         self.opponentName = ""
@@ -717,12 +759,15 @@ class ClientController(QObject):
         self._localReady = False
         self._opponentReady = False
 
+
     def _refreshGameBoards(self) -> None:
         """
-        Pushes current player names and own/enemy boards to GameView.
+        Refreshes the GameView.
         """
+
         if self.room is None or self.room.gameContext is None:
             return
+        
         context = self.room.gameContext
         self.gameView.setPlayerNames(
             context.getLocalPlayer().name,
@@ -734,22 +779,25 @@ class ClientController(QObject):
             revealEnemyShips=context.isDemo,
         )
 
+
     @staticmethod
     def _storeCooldowns(cooldown: Cooldown, cooldowns: dict[ShotType, int]) -> None:
         """
-        Copies protocol cooldown values into the session model.
+        Copies protocol cooldown values into the session.
 
-        :param cooldown: Target Cooldown model.
+        :param cooldown: The model to be changed.
         :param cooldowns: Mapping of ShotType to remaining turns.
         """
+
         for shotType, remaining in cooldowns.items():
             cooldown.setCooldown(shotType, remaining)
 
+
     def _onAlertAction(self, _action: str) -> None:
         """
-        Returns to the room after a game result, or to the lobby after other alerts.
+        Returns to the room after a game ended, or to the lobby after other alerts.
 
-        :param _action: Action identifier emitted by AlertView.
+        :param _action: Action identifier sent by AlertView.
         """
         if self.alertView.currentKind() == AlertType.DISCONNECTED:
             self.serverMessages.setState(ClientState.AWAIT_HELLO)
@@ -766,6 +814,8 @@ class ClientController(QObject):
         self.mainWindow.setScreenState(ScreenState.LOBBY)
         if self.network.isConnected:
             self.requestRoomList()
+
+    """ Handlers for the incoming messages (controls for the UI) """
 
     def _onWelcomeMessage(self, payload: object) -> None:
         if isinstance(payload, str):
@@ -859,7 +909,7 @@ class ClientController(QObject):
 
 
     def _onPongMessage(self, _payload: object) -> None:
-        self.applyPong()
+        return
 
 
     def _initDispatchMap(self) -> dict[str, _MessageDispatchFn]:
