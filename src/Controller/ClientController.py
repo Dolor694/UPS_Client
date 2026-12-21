@@ -1,4 +1,5 @@
 from typing import Optional, Callable, cast
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer
 
@@ -113,7 +114,7 @@ class ClientController(QObject):
         self._registerScreens()
         self._connectUiSignals()
 
-    def connectAndHello(self, filepath: str) -> None:
+    def connectAndHello(self, filepath: Path) -> None:
         """
         Connects to the server and sends a HELLO message.
 

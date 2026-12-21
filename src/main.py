@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
@@ -14,7 +15,7 @@ from View.ShipPlacementView import PlacementView
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("Tactical Battleship")
+    app.setApplicationName("Tactical Battleships")
 
     window = MainWindow()
     nicknameView = NicknameView(parent=window)
@@ -28,7 +29,8 @@ def main() -> int:
 
     window.resize(1100, 720)
     window.show()
-    controller.connectAndHello("./client_config.conf")
+    configPath: Path = Path(sys.executable).parent / "client_config.conf"
+    controller.connectAndHello(configPath)
     return app.exec()
 
 
