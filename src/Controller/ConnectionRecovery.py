@@ -76,12 +76,18 @@ class ConnectionRecovery:
         if not self.isRecovering:
             self._startRecovery(self._clock())
 
-    def handleRecovery(self, isConnected: bool, hasReconnectToken: bool) -> Optional[RecoveryAction]:
+    def handleRecovery(
+        self,
+        isConnected: bool,
+        canReconnect: bool,
+        recoveryTimeoutSeconds: Optional[float] = RECOVERY_TIMEOUT_SECONDS,
+    ) -> Optional[RecoveryAction]:
         """
         Handles the recovery process.
 
         :param isConnected: Flag indicating if a player is connected.
-        :param hasReconnectToken: Flag indicating if the player has the reconnect token.
+        :param canReconnect: Flag indicating if an automatic reconnect handler is available.
+        :param recoveryTimeoutSeconds: Optional timeout for the recovery process.
         :returns: The action that was taken for the reconnection.
         """
         now = self._clock()
@@ -91,10 +97,13 @@ class ConnectionRecovery:
         # Try to send the recovery message or close the connection.
         recoveryStartedAt = self._recoveryStartedAt
         if recoveryStartedAt is not None:
-            if now - recoveryStartedAt >= self.RECOVERY_TIMEOUT_SECONDS:
+            if (
+                recoveryTimeoutSeconds is not None
+                and now - recoveryStartedAt >= recoveryTimeoutSeconds
+            ):
                 self._timedOut = True
                 return RecoveryAction.CLOSE_CONNECTION
-            if hasReconnectToken and (
+            if canReconnect and (
                 self._lastReconnectAttemptAt is None
                 or now - self._lastReconnectAttemptAt >= self.RECONNECT_EVERY_SECONDS
             ):
@@ -115,7 +124,7 @@ class ConnectionRecovery:
         # Start the recovery if there was no response to the ping message.
         if now - self._pingSentAt >= self.RECONNECT_EVERY_SECONDS:
             self._startRecovery(now)
-            if hasReconnectToken:
+            if canReconnect:
                 self._lastReconnectAttemptAt = now
                 return RecoveryAction.RECONNECT
         return None

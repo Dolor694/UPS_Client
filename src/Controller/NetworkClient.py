@@ -19,6 +19,8 @@ class NetworkClient:
     complete messages to a ServerMessageController.
     """
 
+    RECOVERY_TIMEOUT_SECONDS = ConnectionRecovery.RECOVERY_TIMEOUT_SECONDS
+
     _socket: Optional[socket.socket]
     _receiveBuffer: str
     _sendBuffer: str
@@ -32,6 +34,7 @@ class NetworkClient:
     _serverPort: Optional[int]
     _reconnectToken: str
     _recovery: ConnectionRecovery
+    _recoveryTimeoutSeconds: Optional[float]
 
 
     def __init__(
@@ -60,6 +63,7 @@ class NetworkClient:
         self._serverPort = None
         self._reconnectToken = ""
         self._recovery = ConnectionRecovery()
+        self._recoveryTimeoutSeconds = ConnectionRecovery.RECOVERY_TIMEOUT_SECONDS
 
 
     def setServerMessageController(self, serverMessageController: ServerMessageController) -> None:
@@ -108,6 +112,22 @@ class NetworkClient:
         :param token: Server-issued reconnect token.
         """
         self._reconnectToken = token
+
+
+    def setRecoveryTimeoutSeconds(self, timeoutSeconds: Optional[float]) -> None:
+        """
+        Sets the timeout for automatic connection recovery.
+
+        :param timeoutSeconds: Timeout in seconds, or None to keep retrying.
+        """
+        self._recoveryTimeoutSeconds = timeoutSeconds
+
+
+    def recoverySucceeded(self) -> None:
+        """
+        Clears the recovery state after the client has restored its session.
+        """
+        self._recovery.recoverySucceeded()
 
 
     @property
@@ -360,8 +380,10 @@ class NetworkClient:
     def _handleUnexpectedDisconnect(self) -> None:
         if self._recovery.isRecovering:
             return
-        if self._reconnectToken and self._reconnectAttemptHandler is not None:
+        if self._reconnectAttemptHandler is not None:
             self._recovery.connectionLost()
+            if self._disconnectHandler is not None:
+                self._disconnectHandler()
             return
         if self._disconnectHandler is not None:
             self._disconnectHandler()
@@ -370,7 +392,8 @@ class NetworkClient:
     def _processRecoveryAction(self) -> None:
         action = self._recovery.handleRecovery(
             isConnected=self._isConnected,
-            hasReconnectToken=bool(self._reconnectToken),
+            canReconnect=self._reconnectAttemptHandler is not None,
+            recoveryTimeoutSeconds=self._recoveryTimeoutSeconds,
         )
         if action == RecoveryAction.SEND_PING:
             if self._isConnected:

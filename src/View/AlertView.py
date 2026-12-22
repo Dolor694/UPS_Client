@@ -10,6 +10,7 @@ from View.Assets.ColorPalette import ColorConvertor, ColorPalette
 
 class AlertType(Enum):
     DISCONNECTED = "disconnected"
+    RECONNECTING = "reconnecting"
     ENEMY_DISCONNECTED = "enemy_disconnected"
     ENEMY_RECONNECTING = "enemy_reconnecting"
     VICTORY = "victory"
@@ -116,6 +117,11 @@ class AlertView(QWidget):
             defaultMessage = "Your opponent has left. Waiting for reconnection."
             buttonText = None
             accentColor = ColorPalette.shipHit
+        elif kind == AlertType.RECONNECTING:
+            titleText = "RECONNECTING"
+            defaultMessage = "Connection to the server was interrupted. Reconnecting automatically..."
+            buttonText = None
+            accentColor = ColorPalette.shipSunk
         else:
             titleText = "CONNECTION LOST"
             defaultMessage = "Connection to the server was interrupted."

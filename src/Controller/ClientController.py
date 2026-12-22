@@ -52,6 +52,8 @@ class ClientController(QObject):
     _pendingLeaveRoom: bool
     _localReady: bool
     _opponentReady: bool
+    _automaticReconnectPending: bool
+    _gameReconnectPending: bool
 
     _dispatchMap: dict[str, _MessageDispatchFn]
 
@@ -100,6 +102,8 @@ class ClientController(QObject):
         self._pendingLeaveRoom = False
         self._localReady = False
         self._opponentReady = False
+        self._automaticReconnectPending = False
+        self._gameReconnectPending = False
         self._dispatchMap = self._initDispatchMap()
 
         # ServerMessageController owns/holds reference to this ClientController and drives updates
@@ -171,14 +175,18 @@ class ClientController(QObject):
 
     def _attemptReconnect(self) -> None:
         """
-        Opens a new connection and sends the reconnect token.
+        Reconnects to the game session or restarts the lobby handshake.
         """
-        token = self.player.token
-        if not token:
-            raise ConnectionError("Reconnect token is not available")
         self.serverMessages.setState(ClientState.AWAIT_HELLO)
-        command = self.parser.toString(ReconnectCommand(token=token))
+        if self._gameReconnectPending:
+            token = self.player.token
+            if not token:
+                raise ConnectionError("Reconnect token is not available")
+            command = self.parser.toString(ReconnectCommand(token=token))
+        else:
+            command = self.parser.buildSimpleCommand("HELLO")
         self.network.reconnectToServer(command)
+        self.isConnected = True
 
     def _registerScreens(self) -> None:
         """
@@ -345,6 +353,16 @@ class ClientController(QObject):
         """
         self.player.setToken(token)
         self.network.setReconnectToken(token)
+        if self._automaticReconnectPending:
+            self.network.recoverySucceeded()
+            self.network.setRecoveryTimeoutSeconds(self.network.RECOVERY_TIMEOUT_SECONDS)
+            self._automaticReconnectPending = False
+            if self.player.name:
+                self.network.sendMessage(
+                    self.parser.toString(NickCommand(nickname=self.player.name))
+                )
+                self.isConnected = True
+                return
         self.mainWindow.setScreenState(ScreenState.NICKNAME)
 
 
@@ -356,6 +374,7 @@ class ClientController(QObject):
         self._pendingJoinRoomId = None
         self.lobbyView.setPlayerName(self.player.name)
         self.mainWindow.setScreenState(ScreenState.LOBBY)
+        self._gameReconnectPending = False
         self.requestRoomList()
 
     def applyRoomActionConfirmed(self, isShipPlacement: bool) -> None:
@@ -641,6 +660,8 @@ class ClientController(QObject):
         self._refreshGameBoards()
         self.gameView.setLocalTurn(data.isYourTurn)
         self.mainWindow.setScreenState(ScreenState.GAME)
+        self._gameReconnectPending = False
+        self.network.setRecoveryTimeoutSeconds(self.network.RECOVERY_TIMEOUT_SECONDS)
 
     def applyGameOver(self, outcome: str) -> None:
         """
@@ -740,10 +761,23 @@ class ClientController(QObject):
 
     def handleConnectionLost(self) -> None:
         """
-        Shows a connection alert after unexpected close.
+        Starts automatic recovery after an unexpected close.
         """
-        self.pollTimer.stop()
         self.isConnected = False
+        if self.network.isRecovering:
+            self._gameReconnectPending = (
+                self.serverMessages.state == ClientState.PLAYING
+                and bool(self.player.token)
+            )
+            if self._gameReconnectPending:
+                return
+            self._automaticReconnectPending = True
+            self.network.setRecoveryTimeoutSeconds(None)
+            self.alertView.setAlert(AlertType.RECONNECTING)
+            self.mainWindow.setScreenState(ScreenState.ALERT)
+            return
+
+        self.pollTimer.stop()
         self.alertView.setAlert(AlertType.DISCONNECTED)
         self.mainWindow.setScreenState(ScreenState.ALERT)
 
@@ -800,6 +834,9 @@ class ClientController(QObject):
         :param _action: Action identifier sent by AlertView.
         """
         if self.alertView.currentKind() == AlertType.DISCONNECTED:
+            self._automaticReconnectPending = False
+            self._gameReconnectPending = False
+            self.network.setRecoveryTimeoutSeconds(self.network.RECOVERY_TIMEOUT_SECONDS)
             self.serverMessages.setState(ClientState.AWAIT_HELLO)
             self.mainWindow.setScreenState(ScreenState.NICKNAME)
             return
