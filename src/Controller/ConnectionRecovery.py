@@ -10,9 +10,9 @@ class RecoveryAction(Enum):
 
 
 class ConnectionRecovery:
-    PING_AFTER_SECONDS = 10.0
+    PING_AFTER_SECONDS = 4.0
     RECONNECT_EVERY_SECONDS = 2.0
-    RECOVERY_TIMEOUT_SECONDS = 30.0
+    RECOVERY_TIMEOUT_SECONDS = 90.0
 
     _clock: Callable[[], float]
     _lastMessageAt: float
