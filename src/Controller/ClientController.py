@@ -760,6 +760,8 @@ class ClientController(QObject):
         self.isConnected = False
         if self.network.isRecovering:
             if self.serverMessages.state == ClientState.PLAYING and self.player.token:
+                self.alertView.setAlert(AlertType.RECONNECTING)
+                self.mainWindow.setScreenState(ScreenState.ALERT)
                 return
             self._automaticReconnectPending = True
             self.network.setRecoveryTimeoutSeconds(None)

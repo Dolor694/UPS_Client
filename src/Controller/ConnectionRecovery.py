@@ -23,7 +23,7 @@ class ConnectionRecovery:
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         """
-        Creates the class handeling the recovery after the connection has been lost.
+        Creates the class handling the recovery after the connection has been lost.
 
         :param clock: The clock for the timing of disconnection and pinging.
         """
