@@ -651,6 +651,7 @@ class ClientController(QObject):
             self._storeCooldowns(context.getLocalCooldowns(), data.ownCooldowns)
             self._storeCooldowns(context.getCooldowns(context.localPlayerIndex ^ 1), data.opponentCooldowns)
             self.applyCooldowns(data.ownCooldowns)
+            self.room.attachRecoveredGameContext(context)
 
         self._refreshGameBoards()
         self.gameView.setLocalTurn(data.isYourTurn)
