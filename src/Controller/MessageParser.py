@@ -749,11 +749,31 @@ class MessageParser:
         if not payloadText:
             raise ValueError("Missing RECOVER payload")
 
-        parts = payloadText.split(";")
-        if len(parts) != 3:
-            raise ValueError(f"Invalid RECOVER data")
+        if ";COOLDOWNS|" in payloadText:
+            boardsSection, cooldownSection = payloadText.split(";COOLDOWNS|", 1)
+            cooldownParts = cooldownSection.split(":COOLDOWNS|", 1)
+            if len(cooldownParts) != 2:
+                raise ValueError("Invalid RECOVER cooldown sections")
 
-        boardsSection, cooldownsSection, turnSection = parts
+            ownCooldownText, remainder = cooldownParts
+            recoverParts = remainder.split(";TURN|", 1)
+            if len(recoverParts) != 2:
+                raise ValueError("Missing TURN section in RECOVER data")
+
+            opponentCooldownText, turnValue = recoverParts
+        else:
+            parts = payloadText.split(";")
+            if len(parts) != 3:
+                raise ValueError("Invalid RECOVER data")
+
+            boardsSection, cooldownsSection, turnSection = parts
+            cooldownPair = cooldownsSection.split(":", 1)
+            if len(cooldownPair) != 2:
+                raise ValueError(f"Invalid RECOVER cooldowns section: {cooldownsSection}")
+
+            ownCooldownText, opponentCooldownText = cooldownPair
+            turnParts = turnSection.split("|", 1)
+            turnValue = turnParts[1] if len(turnParts) == 2 else turnParts[0]
 
         boardPair = boardsSection.split(":", 1)
         if len(boardPair) != 2:
@@ -763,17 +783,9 @@ class MessageParser:
         ownBoard = MessageParser._decodeBoard(boardPair[0], isOwnBoard=True)
         opponentBoard = MessageParser._decodeBoard(boardPair[1], isOwnBoard=False)
 
-        cooldownPair = cooldownsSection.split(":", 1)
-        if len(cooldownPair) != 2:
-            raise ValueError(f"Invalid RECOVER cooldowns section: {cooldownsSection}")
-
         # Get the cooldown information
-        ownCooldowns = MessageParser._parseCooldownsPayload(cooldownPair[0])
-        opponentCooldowns = MessageParser._parseCooldownsPayload(cooldownPair[1])
-
-        # Get the turn
-        turnParts = turnSection.split("|", 1)
-        turnValue = turnParts[1] if len(turnParts) == 2 else turnParts[0]
+        ownCooldowns = MessageParser._parseCooldownsPayload(ownCooldownText)
+        opponentCooldowns = MessageParser._parseCooldownsPayload(opponentCooldownText)
 
         if turnValue not in ("YOUR_TURN", "WAIT"):
             raise ValueError(f"Invalid turn value in RECOVER: {turnValue}")
