@@ -119,7 +119,7 @@ class AlertView(QWidget):
             accentColor = ColorPalette.shipHit
         elif kind == AlertType.RECONNECTING:
             titleText = "RECONNECTING"
-            defaultMessage = "Connection to the server was interrupted. Reconnecting automatically..."
+            defaultMessage = "You have lost connection to the server. Reconnecting automatically..."
             buttonText = None
             accentColor = ColorPalette.shipSunk
         else:

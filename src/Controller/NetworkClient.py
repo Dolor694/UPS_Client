@@ -390,11 +390,16 @@ class NetworkClient:
 
 
     def _processRecoveryAction(self) -> None:
+        wasRecovering = self._recovery.isRecovering
         action = self._recovery.handleRecovery(
             isConnected=self._isConnected,
             canReconnect=self._reconnectAttemptHandler is not None,
             recoveryTimeoutSeconds=self._recoveryTimeoutSeconds,
         )
+        if not wasRecovering and self._recovery.isRecovering:
+            if self._disconnectHandler is not None:
+                self._disconnectHandler()
+
         if action == RecoveryAction.SEND_PING:
             if self._isConnected:
                 self.sendMessage("PING")
