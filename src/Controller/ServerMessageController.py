@@ -132,6 +132,10 @@ class ServerMessageController:
             self.clientController.showError(detail)
             return
 
+        if msgType == "RECOVER":
+            self._state = _onRecover(self, rawLine)
+            return
+
         handler = self._handlers.get((self._state, msgType))
         if handler is None:
             self.clientController.showError(
@@ -191,7 +195,6 @@ class ServerMessageController:
         self._handlers = {
             # AWAIT_HELLO
             (ClientState.AWAIT_HELLO, "WELCOME"): _onWelcome,
-            (ClientState.AWAIT_HELLO, "RECOVER"): _onRecover,
             # AWAIT_NICK
             (ClientState.AWAIT_NICK, "OK"): _onNickOk,
             (ClientState.AWAIT_NICK, "ROOMS"): _onDispatchKeepState,
